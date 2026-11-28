@@ -248,6 +248,12 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 		"name": "prod-agent", "repo": "acme/api", "env": "prod", "public_key": agentPEM,
 	})
 	s.expect(http.StatusNoContent, personA, http.MethodDelete, "/v1/agent-pins/"+idOf(t, pinned, "id").String(), nil)
+	s.expect(http.StatusCreated, approverA, http.MethodPost, "/v1/decisions/"+mtls.String()+"/check-fixtures", map[string]any{
+		"fixtures": []map[string]any{
+			{"tool": "Write", "path": "config/.env", "content": "KEY=1", "deny": true},
+			{"tool": "Write", "path": "config/app.yaml", "content": "port: 8080", "deny": false},
+		},
+	})
 
 	// The waiver names the person who recorded it, taken from the session and not from the body.
 	var approverID uuid.UUID
@@ -295,8 +301,8 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 	if subject := byAction["api.set_llm_policy"].Subject; !strings.Contains(subject, "advisory_repositories=2 sha256=") || strings.Contains(subject, "acme/") {
 		t.Errorf("the llm policy entry is %q", subject)
 	}
-	if len(s.logged()) != before+16 {
-		t.Errorf("%d entries after the clearance, host, approvals, export request, invitation, role binding, name erasure, human proposal+approval, policies and agent pin, from %d", len(s.logged()), before)
+	if len(s.logged()) != before+17 {
+		t.Errorf("%d entries after the clearance, host, approvals, export request, invitation, role binding, name erasure, human proposal+approval, policies, agent pin and check fixtures, from %d", len(s.logged()), before)
 	}
 
 	// A repository that is not owner/name refuses the whole policy, and the list stays as it was.
@@ -387,6 +393,13 @@ func TestAWriteTheRoleDoesNotAllowStoresAndLogsNothing(t *testing.T) {
 			return http.MethodPost, "/v1/proposals/" + f.proposal.String() + "/approval", approval("denied", []uuid.UUID{f.org})
 		case "approve_check_proposal":
 			return http.MethodPost, checkApprovalPath(f.tls, f.checkProposal), map[string]any{"outcome": "approved"}
+		case "create_check_fixtures":
+			return http.MethodPost, "/v1/decisions/" + f.tls.String() + "/check-fixtures", map[string]any{
+				"fixtures": []map[string]any{
+					{"tool": "Write", "path": "a.env", "deny": true},
+					{"tool": "Write", "path": "a.go", "deny": false},
+				},
+			}
 		default:
 			return http.MethodPost, "/v1/agent-proposals/" + f.agentProposal.String() + "/approval", approval("denied", []uuid.UUID{f.org})
 		}
@@ -396,7 +409,8 @@ func TestAWriteTheRoleDoesNotAllowStoresAndLogsNothing(t *testing.T) {
 		+ (SELECT count(*) FROM registry.waiver WHERE tenant_id = $1) + (SELECT count(*) FROM registry.premise_host_allow WHERE tenant_id = $1)
 		+ (SELECT count(*) FROM registry.decision_version WHERE tenant_id = $1) + (SELECT count(*) FROM proposals.approval WHERE tenant_id = $1)
 		+ (SELECT count(*) FROM proposals.agent_approval WHERE tenant_id = $1) + (SELECT count(*) FROM identity.action_log WHERE tenant_id = $1)
-		+ (SELECT count(*) FROM proposals.check_approval WHERE tenant_id = $1) + (SELECT count(*) FROM tenancy.export WHERE tenant_id = $1)
+		+ (SELECT count(*) FROM proposals.check_approval WHERE tenant_id = $1) + (SELECT count(*) FROM proposals.check_fixture WHERE tenant_id = $1)
+		+ (SELECT count(*) FROM tenancy.export WHERE tenant_id = $1)
 		+ (SELECT count(*) FROM identity.invitation WHERE tenant_id = $1)
 		+ (SELECT count(*) FROM identity.role_binding WHERE tenant_id = $1)
 		+ (SELECT count(*) FROM proposals.human_proposal WHERE tenant_id = $1) + (SELECT count(*) FROM proposals.human_approval WHERE tenant_id = $1)
@@ -1004,6 +1018,58 @@ func TestAScopedApproverAnswersOnlyTheChecksInsideItsScope(t *testing.T) {
 	if n := s.count(tenantA, `SELECT count(*) FROM proposals.check_approval WHERE tenant_id = $1`); n != 2 {
 		t.Fatalf("%d answers stored, want 2", n)
 	}
+}
+
+// A person with decision.approve attaches agent-edit fixtures once per decision version in force, scoped to
+// the decision, with an audit entry that holds no fixture content (ADR-0176).
+func TestAPersonAttachesCheckFixturesOnceAndScoped(t *testing.T) {
+	s := newScribe(t)
+	f := s.f
+	valid := map[string]any{
+		"fixtures": []map[string]any{
+			{"tool": "Write", "path": "config/.env", "content": "SECRET=1", "deny": true},
+			{"tool": "Write", "path": "config/app.yaml", "content": "port: 8080", "deny": false},
+		},
+	}
+	path := "/v1/decisions/" + f.api.String() + "/check-fixtures"
+
+	// An agent and an out-of-scope approver are refused before storing anything.
+	s.expect(http.StatusForbidden, agentA, http.MethodPost, path, valid)
+	s.expect(http.StatusForbidden, repoApproverA, http.MethodPost, "/v1/decisions/"+f.tls.String()+"/check-fixtures", valid)
+	// Invalid fixtures (missing allow edit) return 400.
+	s.expect(http.StatusBadRequest, repoApproverA, http.MethodPost, path, map[string]any{
+		"fixtures": []map[string]any{
+			{"tool": "Write", "path": "a.env", "deny": true},
+			{"tool": "Write", "path": "b.env", "deny": true},
+		},
+	})
+	// Unknown decision returns 404 for a tenant-wide approver.
+	s.expect(http.StatusNotFound, approverA, http.MethodPost, "/v1/decisions/"+uuid.New().String()+"/check-fixtures", valid)
+
+	// Scoped approver stores the fixtures for f.api (201) and writes one action-log entry.
+	got := s.expect(http.StatusCreated, repoApproverA, http.MethodPost, path, valid)
+	if got["decision_id"] != f.api.String() || got["decision_version"] != float64(1) || got["fixtures_total"] != float64(2) {
+		t.Fatalf("unexpected response: %+v", got)
+	}
+	entries := 0
+	for _, a := range s.logged() {
+		if a.Action != "api.create_check_fixtures" {
+			continue
+		}
+		entries++
+		if a.Principal != f.callers[repoApproverA].Principal || a.PrincipalKind != identity.KindHuman {
+			t.Errorf("the entry names %+v", a)
+		}
+		if strings.Contains(a.Subject, "SECRET=1") || strings.Contains(a.Subject, ".env") {
+			t.Errorf("the audit entry leaked fixture text: %q", a.Subject)
+		}
+	}
+	if entries != 1 {
+		t.Fatalf("%d log entries for create_check_fixtures, want 1", entries)
+	}
+
+	// Second submission for the same version is refused with 409.
+	s.expect(http.StatusConflict, approverA, http.MethodPost, path, valid)
 }
 
 type allowTrackers struct{}

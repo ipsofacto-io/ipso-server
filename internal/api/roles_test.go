@@ -69,6 +69,7 @@ var mayCall = func() map[string][]string {
 		"approve_agent_proposal":    {identity.RoleApprover, identity.RoleDecisionOwner},
 		"approve_human_proposal":    {identity.RoleApprover, identity.RoleDecisionOwner},
 		"approve_check_proposal":    {identity.RoleApprover, identity.RoleDecisionOwner},
+		"create_check_fixtures":     {identity.RoleApprover, identity.RoleDecisionOwner},
 		"create_human_proposal":     {identity.RoleContributor, identity.RoleDecisionOwner, identity.RoleApprover, identity.RoleAdmin},
 		"set_llm_policy":            {identity.RoleAdmin},
 		"set_freshness_policy":      {identity.RoleAdmin},
@@ -100,7 +101,7 @@ var mayCall = func() map[string][]string {
 var writeOps = []string{
 	"create_scope", "reparent_scope", "retire_scope", "record_supersession", "record_grandfather_period",
 	"record_baseline", "record_waiver", "clear_premise_reason", "allow_premise_host", "approve_proposal",
-	"approve_agent_proposal", "approve_human_proposal", "approve_check_proposal", "create_human_proposal",
+	"approve_agent_proposal", "approve_human_proposal", "approve_check_proposal", "create_check_fixtures", "create_human_proposal",
 	"set_llm_policy", "set_freshness_policy", "register_agent_pin", "revoke_agent_pin",
 	"start_export", "create_invitation", "revoke_invitation",
 	"grant_role_binding", "revoke_role_binding", "erase_principal_name",
@@ -259,6 +260,8 @@ func bodyOf(op string) string {
 		return `{"recipient":"` + aRecipient + `"}`
 	case "approve_check_proposal":
 		return `{"outcome":"approved"}`
+	case "create_check_fixtures":
+		return `{"fixtures":[{"tool":"Write","path":"a.env","deny":true},{"tool":"Write","path":"a.go","deny":false}]}`
 	case "approve_proposal", "approve_agent_proposal", "approve_human_proposal":
 		return `{"outcome":"approved","decision":{"body":{"slug":"use-tls","title":"Use TLS"},"scope_refs":["` + idScope + `"],"valid_from":"2026-01-01T00:00:00Z"}}`
 	case "create_human_proposal":

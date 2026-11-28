@@ -891,3 +891,39 @@ func TestRoleAPIMultiTenantFlag(t *testing.T) {
 		}
 	})
 }
+
+func TestRoleWorkerBuildsGatewayOnlyWhenConfigured(t *testing.T) {
+	var got worker.Config
+	code, _, stderr := invoke(t, workerDeps(workerEnv(nil), &got), "--role=worker")
+	if code != 0 {
+		t.Fatalf("without gateway: code=%d stderr=%s", code, stderr)
+	}
+	if got.Gateway != nil {
+		t.Fatal("Gateway is non-nil when IPSO_GATEWAY_CONFIG is unset")
+	}
+
+	t.Setenv("IPSO_LLM_MISTRAL", "key-marker-worker")
+	cfgPath := writeGatewayConfig(t, gatewayConfig)
+	got = worker.Config{}
+	code, _, stderr = invoke(t, workerDeps(workerEnv(map[string]string{
+		gatewayConfigEnv: cfgPath,
+	}), &got), "--role=worker")
+	if code != 0 {
+		t.Fatalf("with gateway: code=%d stderr=%s", code, stderr)
+	}
+	if got.Gateway == nil {
+		t.Fatal("Gateway is nil when IPSO_GATEWAY_CONFIG is set")
+	}
+
+	// Bad gateway config fails startup closed before running the worker.
+	got = worker.Config{}
+	code, _, stderr = invoke(t, workerDeps(workerEnv(map[string]string{
+		gatewayConfigEnv: filepath.Join(t.TempDir(), "missing.json"),
+	}), &got), "--role=worker")
+	if code != 1 || !strings.Contains(stderr, gatewayConfigEnv) {
+		t.Fatalf("missing gateway config: code=%d stderr=%q", code, stderr)
+	}
+	if got.Pool != nil {
+		t.Fatal("worker started despite missing gateway config")
+	}
+}

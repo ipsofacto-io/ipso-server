@@ -66,10 +66,11 @@ type Options struct {
 // Telemetry holds the tracer and the instruments of one process. A nil *Telemetry is the off state: every
 // method on it does nothing.
 type Telemetry struct {
-	tracer trace.Tracer
-	http   metric.Float64Histogram
-	job    metric.Float64Histogram
-	mcp    metric.Float64Histogram
+	tracer     trace.Tracer
+	http       metric.Float64Histogram
+	job        metric.Float64Histogram
+	mcp        metric.Float64Histogram
+	checkDraft metric.Int64Counter
 }
 
 // Start returns the telemetry of a process, and the function that flushes and stops it. It returns nil, and
@@ -199,6 +200,10 @@ func New(res *resource.Resource, processor sdktrace.SpanProcessor, reader sdkmet
 	if t.mcp, err = meter.Float64Histogram("mcp.server.operation.duration", metric.WithUnit("s"),
 		metric.WithDescription("Duration of an MCP operation."),
 		metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.4, 0.5, 1, 2.5, 5, 10)); err != nil {
+		return nil, nil, err
+	}
+	if t.checkDraft, err = meter.Int64Counter(MetricCheckDraftAttempts,
+		metric.WithDescription("Check drafting attempts by drafter and outcome.")); err != nil {
 		return nil, nil, err
 	}
 	return t, shutdown, nil

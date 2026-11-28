@@ -18,7 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
+	"github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver and wraps pgxpool for database/sql
 
 	"github.com/ipsofacto-io/ipso/pkg/plancheck"
 
@@ -260,7 +260,11 @@ tenant with no row, or when it holds the migration credential.
 
 --role=worker works the jobs of the control plane on River, in the registry's PostgreSQL, as the
 application role. It reads ` + databaseEnv + ` and ` + tenantEnv + `, serves no request, and runs the waiver notice
-sweep and the premise sweep every hour. It refuses to start as a role that can bypass row-level security, for a tenant with no
+sweep and the premise sweep every hour. When ` + gatewayConfigEnv + ` names the configuration file of the LLM
+gateway, it also sweeps decisions in force with no deterministic check every hour and drafts check proposals
+through the gateway: each route reads its key from the IPSO_LLM_ variable it names, and the worker stops at
+start when the file or a key is wrong. Without it no check drafting job runs and no model is called. It
+refuses to start as a role that can bypass row-level security, for a tenant with no
 row, before the schema is migrated, or when it holds the migration credential. After those gates it writes
 a heartbeat file, ` + probeFileEnv + ` or the default path, for the chart's probe. The role all is not built
 yet.
@@ -502,12 +506,24 @@ func workerCmd(ctx context.Context, stderr io.Writer, d deps) int {
 		return 1
 	}
 	defer stop()
+	var gateway *llmgw.Gateway
+	if path := d.getenv(gatewayConfigEnv); path != "" {
+		// Share the one pgx pool with the budget ledger (ADR-0097). Closing ledgerDB does not close pool.
+		ledgerDB := stdlib.OpenDBFromPool(pool)
+		defer func() { _ = ledgerDB.Close() }()
+		gateway, err = buildGateway(ledgerDB, path, log)
+		if err != nil {
+			fprintf(stderr, "worker: %v\n", err)
+			return 1
+		}
+	}
 	err = d.runWorker(ctx, worker.Config{
 		Pool:          pool,
 		Tenant:        tenant,
 		Log:           log,
 		Telemetry:     tel,
 		HeartbeatPath: heartbeatPath(d.getenv),
+		Gateway:       gateway,
 	})
 	if err != nil {
 		fprintf(stderr, "worker: %v\n", err)
@@ -640,22 +656,29 @@ func webhooksCmd(ctx context.Context, stderr io.Writer, d deps) int {
 	return 0
 }
 
+// buildGateway reads the LLM gateway YAML configuration and constructs a Gateway backed by the tenant
+// budget ledger in PostgreSQL. A route key comes from the IPSO_LLM_ variable the route names, and no
+// error here carries one.
+func buildGateway(db *sql.DB, path string, log *slog.Logger) (*llmgw.Gateway, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", gatewayConfigEnv, err)
+	}
+	defer func() { _ = file.Close() }()
+	parsed, err := llmgw.ParseConfig(file)
+	if err != nil {
+		return nil, err
+	}
+	return llmgw.New(parsed, llmgw.PGLedger{DB: db}, nil, log)
+}
+
 // gatewayHooks builds the LLM gateway from the configuration file once and sets the hooks that call a model:
 // the one that turns the discussion of a merged pull request into decision proposals (ADR-0103), and the
 // advisory checks of an open pull request in a repository the tenant opted in (ADR-0174). Both share the
 // gateway, so a tenant has one monthly budget. A route key comes from the IPSO_LLM_ variable the route names,
 // and no error here carries one.
 func gatewayHooks(db *sql.DB, path string, log *slog.Logger, cfg *integrations.Config) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("%s: %w", gatewayConfigEnv, err)
-	}
-	defer func() { _ = file.Close() }()
-	parsed, err := llmgw.ParseConfig(file)
-	if err != nil {
-		return err
-	}
-	gateway, err := llmgw.New(parsed, llmgw.PGLedger{DB: db}, nil, log)
+	gateway, err := buildGateway(db, path, log)
 	if err != nil {
 		return err
 	}
@@ -683,18 +706,9 @@ func installConnectorKey(getenv func(string) string) error {
 	return nil
 }
 
-// trackerComplete builds the model call the tracker webhook uses when a gateway file is set.
+// buildAPIGateway builds the gateway and model call the tracker webhook uses when a gateway file is set.
 func buildAPIGateway(db *sql.DB, path string, log *slog.Logger) (*llmgw.Gateway, eehooks.CompleteFunc, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", gatewayConfigEnv, err)
-	}
-	defer func() { _ = file.Close() }()
-	cfg, err := llmgw.ParseConfig(file)
-	if err != nil {
-		return nil, nil, err
-	}
-	gateway, err := llmgw.New(cfg, llmgw.PGLedger{DB: db}, nil, log)
+	gateway, err := buildGateway(db, path, log)
 	if err != nil {
 		return nil, nil, err
 	}

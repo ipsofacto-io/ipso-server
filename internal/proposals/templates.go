@@ -254,39 +254,72 @@ func ProposeTemplateCheck(ctx context.Context, db *sql.DB, tenant uuid.UUID, che
 	if tenant == uuid.Nil {
 		return false, errors.New("no tenant")
 	}
+	prepared, err := prepareTemplateCheckInsert(check)
+	if err != nil {
+		return false, err
+	}
+	created := false
+	err = tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
+		var err error
+		created, err = insertTemplateCheckProposalTx(ctx, tx, tenant, prepared)
+		return err
+	})
+	return created && err == nil, err
+}
+
+type preparedTemplateCheck struct {
+	decisionID    uuid.UUID
+	version       int
+	engine        string
+	target        any
+	ref           string
+	spec          string
+	model         string
+	promptVersion string
+}
+
+func prepareTemplateCheckInsert(check TemplateCheck) (preparedTemplateCheck, error) {
 	if check.DecisionID == uuid.Nil || check.Version < 1 {
-		return false, fmt.Errorf("%w: it names no decision", ErrCheckRequest)
+		return preparedTemplateCheck{}, fmt.Errorf("%w: it names no decision", ErrCheckRequest)
 	}
 	if check.Model == "" || check.PromptVersion == "" {
-		return false, fmt.Errorf("%w: it names no model or prompt version", ErrCheckRequest)
+		return preparedTemplateCheck{}, fmt.Errorf("%w: it names no model or prompt version", ErrCheckRequest)
 	}
 	tmpl, ok := templates.Lookup(check.Template.Ref)
 	if !ok || check.Template.Engine != tmpl.Engine || check.Template.Target != tmpl.Target {
-		return false, ErrOutsideCatalog
+		return preparedTemplateCheck{}, ErrOutsideCatalog
 	}
 	spec, err := json.Marshal(templateSpec{Ref: tmpl.Ref, Title: tmpl.Title, Resources: tmpl.Resources, Languages: tmpl.Languages})
 	if err != nil {
-		return false, err
+		return preparedTemplateCheck{}, err
 	}
 	var target any
 	if tmpl.Target != "" {
 		target = tmpl.Target
 	}
-	created := false
-	err = tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `
-			INSERT INTO proposals.check_proposal
-				(tenant_id, decision_id, decision_version, engine, target, ref, spec, rego, rego_sha256, fixtures,
-				 fixtures_total, fixtures_passed, repaired, model_id, prompt_version)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NULL, NULL, '[]'::jsonb, 0, 0, false, $8, $9)
-			ON CONFLICT (tenant_id, decision_id, decision_version, ref) WHERE ref IS NOT NULL DO NOTHING`,
-			tenant, check.DecisionID, check.Version, tmpl.Engine, target, tmpl.Ref, string(spec), check.Model, check.PromptVersion)
-		if err != nil {
-			return fmt.Errorf("insert a template check proposal: %w", err)
-		}
-		rows, err := result.RowsAffected()
-		created = rows == 1
-		return err
-	})
-	return created && err == nil, err
+	return preparedTemplateCheck{
+		decisionID:    check.DecisionID,
+		version:       check.Version,
+		engine:        tmpl.Engine,
+		target:        target,
+		ref:           tmpl.Ref,
+		spec:          string(spec),
+		model:         check.Model,
+		promptVersion: check.PromptVersion,
+	}, nil
+}
+
+func insertTemplateCheckProposalTx(ctx context.Context, tx *sql.Tx, tenant uuid.UUID, p preparedTemplateCheck) (bool, error) {
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO proposals.check_proposal
+			(tenant_id, decision_id, decision_version, engine, target, ref, spec, rego, rego_sha256, fixtures,
+			 fixtures_total, fixtures_passed, repaired, model_id, prompt_version)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NULL, NULL, '[]'::jsonb, 0, 0, false, $8, $9)
+		ON CONFLICT (tenant_id, decision_id, decision_version, ref) WHERE ref IS NOT NULL DO NOTHING`,
+		tenant, p.decisionID, p.version, p.engine, p.target, p.ref, p.spec, p.model, p.promptVersion)
+	if err != nil {
+		return false, fmt.Errorf("insert a template check proposal: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
 }

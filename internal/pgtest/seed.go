@@ -167,6 +167,13 @@ func SeedEveryTable(t testing.TB, app *sql.DB, tenant string) {
 		INSERT INTO proposals.check_approval (tenant_id, proposal_id, approver_id, outcome)
 		SELECT tenant_id, id, $2::uuid, 'rejected' FROM proposals.check_proposal WHERE tenant_id = $1::uuid`, tenant, person)
 	mustExec(`
+		INSERT INTO proposals.check_draft_attempt (tenant_id, decision_id, decision_version, drafter, outcome)
+		VALUES ($1::uuid, $2::uuid, 1, 'template', 'none')`, tenant, DecisionKeep)
+	mustExec(`
+		INSERT INTO proposals.check_fixture (tenant_id, decision_id, decision_version, fixtures, fixtures_total, principal_id)
+		VALUES ($1::uuid, $2::uuid, 1, '[{"tool":"Write","path":"a.env","deny":true},{"tool":"Write","path":"a.go","deny":false}]'::jsonb, 2, $3::uuid)`,
+		tenant, DecisionKeep, person)
+	mustExec(`
 		INSERT INTO identity.login (tenant_id, principal_id, issuer, subject)
 		VALUES ($1::uuid, $2::uuid, 'https://idp.example.test', 'subject-1')`, tenant, person)
 	mustExec(`

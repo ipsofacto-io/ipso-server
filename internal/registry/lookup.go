@@ -186,3 +186,27 @@ func DecisionTitlesByVersion(ctx context.Context, db *sql.DB, tenant uuid.UUID, 
 	}
 	return out, nil
 }
+
+// DecisionVersionInForce returns the version number of decision currently in force inside the caller's
+// tenant transaction (with ipso.tenant already set), or ErrNotFound if no version is valid at now().
+func DecisionVersionInForce(ctx context.Context, tx *sql.Tx, tenant, decision uuid.UUID) (int, error) {
+	if tenant == uuid.Nil || decision == uuid.Nil {
+		return 0, fmt.Errorf("%w: tenant and decision are required", ErrInvalidQuery)
+	}
+	var version int
+	err := tx.QueryRowContext(ctx, `
+		SELECT version
+		FROM registry.decision_version
+		WHERE tenant_id = ipso.current_tenant()
+		  AND decision_id = $1
+		  AND valid_period @> now()
+		ORDER BY version DESC
+		LIMIT 1`, decision).Scan(&version)
+	if err == sql.ErrNoRows {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read decision version in force: %w", err)
+	}
+	return version, nil
+}
