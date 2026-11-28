@@ -388,8 +388,22 @@ func persistTemplateProposalAndAttempt(ctx context.Context, db *sql.DB, tenant u
 		return err
 	}
 	return tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
-		if _, err := insertTemplateCheckProposalTx(ctx, tx, tenant, prepared); err != nil {
+		created, err := insertTemplateCheckProposalTx(ctx, tx, tenant, prepared)
+		if err != nil {
 			return err
+		}
+		if !created {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `
+				SELECT EXISTS (
+					SELECT 1 FROM proposals.check_proposal
+					WHERE tenant_id = $1 AND decision_id = $2 AND decision_version = $3 AND ref IS NOT NULL
+				)`, tenant, check.DecisionID, check.Version).Scan(&exists); err != nil {
+				return fmt.Errorf("verify existing template check proposal: %w", err)
+			}
+			if !exists {
+				return errors.New("template check proposal was not persisted")
+			}
 		}
 		return recordDraftAttemptTx(ctx, tx, tenant, check.DecisionID, check.Version, DrafterTemplate, DraftOutcomeProposed)
 	})
@@ -401,8 +415,23 @@ func persistRuleProposalAndAttempt(ctx context.Context, db *sql.DB, tenant uuid.
 		return err
 	}
 	return tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
-		if _, err := insertCheckProposalTx(ctx, tx, tenant, prepared); err != nil {
+		created, err := insertCheckProposalTx(ctx, tx, tenant, prepared)
+		if err != nil {
 			return err
+		}
+		if !created {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `
+				SELECT EXISTS (
+					SELECT 1 FROM proposals.check_proposal
+					WHERE tenant_id = $1 AND decision_id = $2 AND decision_version = $3
+					  AND ref IS NULL AND engine = 'opa' AND target = 'agent-edit'
+				)`, tenant, check.DecisionID, check.Version).Scan(&exists); err != nil {
+				return fmt.Errorf("verify existing rule check proposal: %w", err)
+			}
+			if !exists {
+				return errors.New("rule check proposal was not persisted")
+			}
 		}
 		return recordDraftAttemptTx(ctx, tx, tenant, check.DecisionID, check.Version, DrafterRule, DraftOutcomeProposed)
 	})

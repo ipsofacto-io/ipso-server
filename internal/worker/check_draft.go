@@ -93,6 +93,12 @@ func (w *checkDraft) Work(ctx context.Context, job *river.Job[CheckDraftArgs]) e
 	if err != nil {
 		return reduce("draft check", err)
 	}
+	if res.TemplateOutcome == "" && res.RuleOutcome == "" {
+		w.log.InfoContext(ctx, "check draft skipped",
+			"job", job.ID, "tenant", w.tenant, "decision", job.Args.Decision, "version", job.Args.Version,
+			"outcome", "not due")
+		return nil
+	}
 	w.log.InfoContext(ctx, "check draft finished",
 		"job", job.ID, "tenant", w.tenant, "decision", job.Args.Decision, "version", job.Args.Version,
 		"template_outcome", res.TemplateOutcome, "rule_outcome", res.RuleOutcome)
