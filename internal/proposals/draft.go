@@ -364,25 +364,56 @@ func readDecisionDraftState(ctx context.Context, db *sql.DB, tenant, decisionID 
 	return st, err
 }
 
+func recordDraftAttemptTx(ctx context.Context, tx *sql.Tx, tenant, decisionID uuid.UUID, version int, drafter, outcome string) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO proposals.check_draft_attempt (tenant_id, decision_id, decision_version, drafter, outcome)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (tenant_id, decision_id, decision_version, drafter) DO NOTHING`,
+		tenant, decisionID, version, drafter, outcome)
+	if err != nil {
+		return fmt.Errorf("record check draft attempt: %w", err)
+	}
+	return nil
+}
+
 func recordDraftAttempt(ctx context.Context, db *sql.DB, tenant, decisionID uuid.UUID, version int, drafter, outcome string) error {
 	return tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO proposals.check_draft_attempt (tenant_id, decision_id, decision_version, drafter, outcome)
-			VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (tenant_id, decision_id, decision_version, drafter) DO NOTHING`,
-			tenant, decisionID, version, drafter, outcome)
-		if err != nil {
-			return fmt.Errorf("record check draft attempt: %w", err)
+		return recordDraftAttemptTx(ctx, tx, tenant, decisionID, version, drafter, outcome)
+	})
+}
+
+func persistTemplateProposalAndAttempt(ctx context.Context, db *sql.DB, tenant uuid.UUID, check TemplateCheck) error {
+	prepared, err := prepareTemplateCheckInsert(check)
+	if err != nil {
+		return err
+	}
+	return tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
+		if _, err := insertTemplateCheckProposalTx(ctx, tx, tenant, prepared); err != nil {
+			return err
 		}
-		return nil
+		return recordDraftAttemptTx(ctx, tx, tenant, check.DecisionID, check.Version, DrafterTemplate, DraftOutcomeProposed)
+	})
+}
+
+func persistRuleProposalAndAttempt(ctx context.Context, db *sql.DB, tenant uuid.UUID, check Check) error {
+	prepared, err := prepareCheckInsert(check)
+	if err != nil {
+		return err
+	}
+	return tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
+		if _, err := insertCheckProposalTx(ctx, tx, tenant, prepared); err != nil {
+			return err
+		}
+		return recordDraftAttemptTx(ctx, tx, tenant, check.DecisionID, check.Version, DrafterRule, DraftOutcomeProposed)
 	})
 }
 
 // DraftForDecision runs the due check drafters (DraftTemplateCheck and, when fixtures exist, DraftCheck)
 // for one decision version in force. Each drafter runs independently and at most once per version; no
-// database transaction is open during model calls. Completed model outcomes are recorded in
-// proposals.check_draft_attempt, while transient gateway errors and llmgw.ErrBudget are returned without
-// burning the attempt.
+// database transaction is open during model calls, and each proposed check is stored atomically with its
+// attempt row. A transient error in template drafting does not prevent rule drafting from running in the
+// same tick; only shared monthly budget exhaustion (llmgw.ErrBudget) stops both drafters immediately.
+// Transient gateway errors and llmgw.ErrBudget do not burn an attempt row.
 func DraftForDecision(ctx context.Context, db *sql.DB, complete CompleteFunc, completeSchema SchemaCompleteFunc, tenant, decisionID uuid.UUID, version int, onOutcome DraftOutcomeFunc) (DraftResult, error) {
 	if tenant == uuid.Nil || decisionID == uuid.Nil || version < 1 {
 		return DraftResult{}, fmt.Errorf("%w: tenant, decision, and version are required", ErrCheckRequest)
@@ -416,7 +447,11 @@ func DraftForDecision(ctx context.Context, db *sql.DB, complete CompleteFunc, co
 		return DraftResult{}, err
 	}
 
-	var result DraftResult
+	var (
+		result      DraftResult
+		templateErr error
+		ruleErr     error
+	)
 
 	if st.templateDue() && completeSchema != nil {
 		check, _, err := DraftTemplateCheck(ctx, completeSchema, TemplateRequest{
@@ -427,46 +462,49 @@ func DraftForDecision(ctx context.Context, db *sql.DB, complete CompleteFunc, co
 		})
 		switch {
 		case err == nil:
-			if _, err := ProposeTemplateCheck(ctx, db, tenant, check); err != nil {
-				return result, err
+			if err := persistTemplateProposalAndAttempt(ctx, db, tenant, check); err != nil {
+				templateErr = err
+			} else {
+				result.TemplateOutcome = DraftOutcomeProposed
+				report(DrafterTemplate, DraftOutcomeProposed)
 			}
-			if err := recordDraftAttempt(ctx, db, tenant, decisionID, version, DrafterTemplate, DraftOutcomeProposed); err != nil {
-				return result, err
-			}
-			result.TemplateOutcome = DraftOutcomeProposed
-			report(DrafterTemplate, DraftOutcomeProposed)
 		case errors.Is(err, ErrNoTemplate):
 			if err := recordDraftAttempt(ctx, db, tenant, decisionID, version, DrafterTemplate, DraftOutcomeNone); err != nil {
-				return result, err
+				templateErr = err
+			} else {
+				result.TemplateOutcome = DraftOutcomeNone
+				report(DrafterTemplate, DraftOutcomeNone)
 			}
-			result.TemplateOutcome = DraftOutcomeNone
-			report(DrafterTemplate, DraftOutcomeNone)
 		case errors.Is(err, ErrTemplateUnfit):
 			if err := recordDraftAttempt(ctx, db, tenant, decisionID, version, DrafterTemplate, DraftOutcomeUnfit); err != nil {
-				return result, err
+				templateErr = err
+			} else {
+				result.TemplateOutcome = DraftOutcomeUnfit
+				report(DrafterTemplate, DraftOutcomeUnfit)
 			}
-			result.TemplateOutcome = DraftOutcomeUnfit
-			report(DrafterTemplate, DraftOutcomeUnfit)
 		case errors.Is(err, ErrOutsideCatalog):
 			if err := recordDraftAttempt(ctx, db, tenant, decisionID, version, DrafterTemplate, DraftOutcomeOutsideCatalog); err != nil {
-				return result, err
+				templateErr = err
+			} else {
+				result.TemplateOutcome = DraftOutcomeOutsideCatalog
+				report(DrafterTemplate, DraftOutcomeOutsideCatalog)
 			}
-			result.TemplateOutcome = DraftOutcomeOutsideCatalog
-			report(DrafterTemplate, DraftOutcomeOutsideCatalog)
 		case errors.Is(err, ErrTemplateAnswer):
 			if err := recordDraftAttempt(ctx, db, tenant, decisionID, version, DrafterTemplate, DraftOutcomeMalformed); err != nil {
-				return result, err
+				templateErr = err
+			} else {
+				result.TemplateOutcome = DraftOutcomeMalformed
+				report(DrafterTemplate, DraftOutcomeMalformed)
 			}
-			result.TemplateOutcome = DraftOutcomeMalformed
-			report(DrafterTemplate, DraftOutcomeMalformed)
 		case errors.Is(err, llmgw.ErrBudget):
 			result.TemplateOutcome = DraftOutcomeBudget
 			report(DrafterTemplate, DraftOutcomeBudget)
+			// Both drafters share the tenant's monthly token ledger, so stop immediately.
 			return result, err
 		default:
 			result.TemplateOutcome = DraftOutcomeError
 			report(DrafterTemplate, DraftOutcomeError)
-			return result, err
+			templateErr = err
 		}
 	}
 
@@ -480,20 +518,19 @@ func DraftForDecision(ctx context.Context, db *sql.DB, complete CompleteFunc, co
 		})
 		switch {
 		case err == nil:
-			if _, err := ProposeCheck(ctx, db, tenant, check); err != nil {
-				return result, err
+			if err := persistRuleProposalAndAttempt(ctx, db, tenant, check); err != nil {
+				ruleErr = err
+			} else {
+				result.RuleOutcome = DraftOutcomeProposed
+				report(DrafterRule, DraftOutcomeProposed)
 			}
-			if err := recordDraftAttempt(ctx, db, tenant, decisionID, version, DrafterRule, DraftOutcomeProposed); err != nil {
-				return result, err
-			}
-			result.RuleOutcome = DraftOutcomeProposed
-			report(DrafterRule, DraftOutcomeProposed)
 		case errors.Is(err, ErrCheckFailed), errors.Is(err, ErrCheckRequest):
 			if err := recordDraftAttempt(ctx, db, tenant, decisionID, version, DrafterRule, DraftOutcomeFailed); err != nil {
-				return result, err
+				ruleErr = err
+			} else {
+				result.RuleOutcome = DraftOutcomeFailed
+				report(DrafterRule, DraftOutcomeFailed)
 			}
-			result.RuleOutcome = DraftOutcomeFailed
-			report(DrafterRule, DraftOutcomeFailed)
 		case errors.Is(err, llmgw.ErrBudget):
 			result.RuleOutcome = DraftOutcomeBudget
 			report(DrafterRule, DraftOutcomeBudget)
@@ -501,9 +538,9 @@ func DraftForDecision(ctx context.Context, db *sql.DB, complete CompleteFunc, co
 		default:
 			result.RuleOutcome = DraftOutcomeError
 			report(DrafterRule, DraftOutcomeError)
-			return result, err
+			ruleErr = err
 		}
 	}
 
-	return result, nil
+	return result, errors.Join(templateErr, ruleErr)
 }

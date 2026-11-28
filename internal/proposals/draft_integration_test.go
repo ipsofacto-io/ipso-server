@@ -262,3 +262,54 @@ func TestInsertCheckFixturesRequiresDecisionInForceAndHumanPrincipal(t *testing.
 		t.Fatalf("agent fixture insert err = %v, want human principal refusal", err)
 	}
 }
+
+func TestTemplateTransientErrorDoesNotBlockRuleDrafter(t *testing.T) {
+	db := newDB(t)
+	ctx := t.Context()
+	person := seedHumanPrincipal(t, db, tenantA)
+	d := seedDecisionInForce(t, db, tenantA, 1, map[string]any{
+		"title":     "No .env files",
+		"statement": "Never write .env files.",
+	})
+	fixtures := []Fixture{
+		{Tool: "Write", Path: "config/.env", Content: "KEY=1", Deny: true},
+		{Tool: "Write", Path: "config/app.yaml", Content: "port: 8080", Deny: false},
+	}
+	if err := tenantTx(ctx, db, tenantA, false, func(tx *sql.Tx) error {
+		_, err := InsertCheckFixtures(ctx, tx, tenantA, person, d, fixtures)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tmplErr := errors.New("provider 503")
+	failingTemplate := func(context.Context, string, string, int, json.RawMessage) (llmgw.Completion, error) {
+		return llmgw.Completion{}, tmplErr
+	}
+	ruleAnswer := `{"difference":"denied path ends with .env","candidates":[{"rules":[{"when":[{"field":"path","op":"suffix","value":".env"}],"message":"no .env files"}]}]}`
+	ruleLLM := &scriptedLLM{answers: []string{ruleAnswer}}
+
+	res, err := DraftForDecision(ctx, db, ruleLLM.complete, failingTemplate, tenantA, d, 1, nil)
+	if !errors.Is(err, tmplErr) {
+		t.Fatalf("err = %v, want %v", err, tmplErr)
+	}
+	if res.TemplateOutcome != DraftOutcomeError || res.RuleOutcome != DraftOutcomeProposed {
+		t.Fatalf("res = %+v, want template error and rule proposed", res)
+	}
+	if len(ruleLLM.users) != 1 {
+		t.Fatalf("ruleLLM calls = %d, want 1", len(ruleLLM.users))
+	}
+
+	// Retry: template runs and completes; rule is already satisfied and makes zero LLM calls.
+	okTemplate := &schemaLLM{scriptedLLM: scriptedLLM{answers: []string{`{"template":null}`}}}
+	res2, err := DraftForDecision(ctx, db, ruleLLM.complete, okTemplate.complete, tenantA, d, 1, nil)
+	if err != nil {
+		t.Fatalf("retry err = %v", err)
+	}
+	if res2.TemplateOutcome != DraftOutcomeNone || res2.RuleOutcome != "" {
+		t.Fatalf("retry res = %+v, want template none and rule skipped", res2)
+	}
+	if len(ruleLLM.users) != 1 {
+		t.Fatalf("ruleLLM calls after retry = %d, want 1", len(ruleLLM.users))
+	}
+}

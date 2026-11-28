@@ -506,48 +506,85 @@ func ProposeCheck(ctx context.Context, db *sql.DB, tenant uuid.UUID, check Check
 	if tenant == uuid.Nil {
 		return false, errors.New("no tenant")
 	}
+	prepared, err := prepareCheckInsert(check)
+	if err != nil {
+		return false, err
+	}
+	created := false
+	err = tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
+		var err error
+		created, err = insertCheckProposalTx(ctx, tx, tenant, prepared)
+		return err
+	})
+	return created && err == nil, err
+}
+
+type preparedCheck struct {
+	decisionID    uuid.UUID
+	version       int
+	spec          string
+	rego          string
+	digest        []byte
+	fixtures      string
+	fixturesTotal int
+	repaired      bool
+	model         string
+	promptVersion string
+}
+
+func prepareCheckInsert(check Check) (preparedCheck, error) {
 	if check.DecisionID == uuid.Nil || check.Version < 1 {
-		return false, fmt.Errorf("%w: it names no decision", ErrCheckRequest)
+		return preparedCheck{}, fmt.Errorf("%w: it names no decision", ErrCheckRequest)
 	}
 	if err := check.Spec.validate(); err != nil {
-		return false, fmt.Errorf("%w: %w", ErrCheckRequest, err)
+		return preparedCheck{}, fmt.Errorf("%w: %w", ErrCheckRequest, err)
 	}
 	if err := validFixtures(check.Fixtures); err != nil {
-		return false, err
+		return preparedCheck{}, err
 	}
 	rego := check.Rego()
 	rule, err := rulecheck.Compile([]byte(rego))
 	if err != nil {
-		return false, err
+		return preparedCheck{}, err
 	}
 	if !Passes(rule, check.Fixtures) {
-		return false, ErrCheckFailed
+		return preparedCheck{}, ErrCheckFailed
 	}
 	spec, err := json.Marshal(check.Spec)
 	if err != nil {
-		return false, err
+		return preparedCheck{}, err
 	}
 	fixtures, err := json.Marshal(check.Fixtures)
 	if err != nil {
-		return false, err
+		return preparedCheck{}, err
 	}
 	digest := sha256.Sum256([]byte(rego))
-	created := false
-	err = tenantTx(ctx, db, tenant, false, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `
-			INSERT INTO proposals.check_proposal
-				(tenant_id, decision_id, decision_version, spec, rego, rego_sha256, fixtures, fixtures_total,
-				 fixtures_passed, repaired, model_id, prompt_version)
-			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb, $8, $8, $9, $10, $11)
-			ON CONFLICT ON CONSTRAINT check_proposal_once DO NOTHING`,
-			tenant, check.DecisionID, check.Version, string(spec), rego, digest[:], string(fixtures), len(check.Fixtures),
-			check.Repaired, check.Model, check.PromptVersion)
-		if err != nil {
-			return fmt.Errorf("insert a check proposal: %w", err)
-		}
-		rows, err := result.RowsAffected()
-		created = rows == 1
-		return err
-	})
-	return created && err == nil, err
+	return preparedCheck{
+		decisionID:    check.DecisionID,
+		version:       check.Version,
+		spec:          string(spec),
+		rego:          rego,
+		digest:        digest[:],
+		fixtures:      string(fixtures),
+		fixturesTotal: len(check.Fixtures),
+		repaired:      check.Repaired,
+		model:         check.Model,
+		promptVersion: check.PromptVersion,
+	}, nil
+}
+
+func insertCheckProposalTx(ctx context.Context, tx *sql.Tx, tenant uuid.UUID, p preparedCheck) (bool, error) {
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO proposals.check_proposal
+			(tenant_id, decision_id, decision_version, spec, rego, rego_sha256, fixtures, fixtures_total,
+			 fixtures_passed, repaired, model_id, prompt_version)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb, $8, $8, $9, $10, $11)
+		ON CONFLICT ON CONSTRAINT check_proposal_once DO NOTHING`,
+		tenant, p.decisionID, p.version, p.spec, p.rego, p.digest, p.fixtures, p.fixturesTotal,
+		p.repaired, p.model, p.promptVersion)
+	if err != nil {
+		return false, fmt.Errorf("insert a check proposal: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
 }

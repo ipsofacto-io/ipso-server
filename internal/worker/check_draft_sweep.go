@@ -16,9 +16,10 @@ const (
 	checkDraftSweepKind  = "check_draft_sweep"
 	checkDraftSweepQueue = "check_draft_sweep"
 	// The sweep runs hourly and once on worker start (ADR-0176). Each decision version is attempted at
-	// most once per drafter, so a skipped tick only delays drafting for newly created decisions.
+	// most once per drafter, so a skipped tick only delays drafting for newly created decisions. Five
+	// minutes covers large tenants paginating all decisions in force and inserting jobs in batches.
 	checkDraftSweepEvery    = time.Hour
-	checkDraftSweepTimeout  = time.Minute
+	checkDraftSweepTimeout  = 5 * time.Minute
 	checkDraftSweepAttempts = 3
 )
 
