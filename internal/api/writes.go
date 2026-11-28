@@ -56,6 +56,7 @@ func writeRoutes(db *sql.DB, log *slog.Logger) []route {
 		{"POST /v1/agent-proposals/{id}/approval", "approve_agent_proposal", authz.DecisionApprove, nil, targetsApproval, http.HandlerFunc(h.approveAgentProposal)},
 		{"POST /v1/human-proposals/{id}/approval", "approve_human_proposal", authz.DecisionApprove, nil, targetsApproval, http.HandlerFunc(h.approveHumanProposal)},
 		{"POST /v1/decisions/{decisionID}/check-proposals/{id}/approval", "approve_check_proposal", authz.DecisionApprove, nil, targetsDecisionInPath, http.HandlerFunc(h.approveCheckProposal)},
+		{"POST /v1/decisions/{decisionID}/check-fixtures", "create_check_fixtures", authz.DecisionApprove, nil, targetsDecisionInPath, http.HandlerFunc(h.createCheckFixtures)},
 	}
 }
 
@@ -591,5 +592,44 @@ func (h *writeHandlers) approveCheckProposal(w http.ResponseWriter, r *http.Requ
 		}
 		return fmt.Sprintf("%s of check proposal %s for decision %s", approval.Outcome, approval.ProposalID, decision),
 			checkApprovalJSON{ID: approval.ID, ProposalID: approval.ProposalID, Outcome: approval.Outcome}, nil
+	})
+}
+
+type checkFixturesRequest struct {
+	Fixtures []proposals.Fixture `json:"fixtures"`
+}
+
+type checkFixturesJSON struct {
+	ID              uuid.UUID `json:"id"`
+	DecisionID      uuid.UUID `json:"decision_id"`
+	DecisionVersion int       `json:"decision_version"`
+	FixturesTotal   int       `json:"fixtures_total"`
+}
+
+// createCheckFixtures attaches a person-written set of agent-edit fixtures to the version in force of a
+// decision (ADR-0176). The path names the decision, so the guard covers every scope of the decision with
+// targetsDecisionInPath under decision.approve. Fixtures are insert-only once per decision version; a
+// second submission for the same version returns 409.
+func (h *writeHandlers) createCheckFixtures(w http.ResponseWriter, r *http.Request) {
+	decision, ok := pathID(w, r, "decisionID")
+	if !ok {
+		return
+	}
+	req, ok := decodeBody[checkFixturesRequest](w, r)
+	if !ok {
+		return
+	}
+	h.write(w, r, "create_check_fixtures", http.StatusCreated, func(ctx context.Context, tx *sql.Tx, caller Caller) (string, any, error) {
+		saved, err := proposals.InsertCheckFixtures(ctx, tx, caller.Tenant, caller.Principal, decision, req.Fixtures)
+		if err != nil {
+			return "", nil, err
+		}
+		return fmt.Sprintf("%d check fixtures for decision %s version %d", saved.FixturesTotal, saved.DecisionID, saved.DecisionVersion),
+			checkFixturesJSON{
+				ID:              saved.ID,
+				DecisionID:      saved.DecisionID,
+				DecisionVersion: saved.DecisionVersion,
+				FixturesTotal:   saved.FixturesTotal,
+			}, nil
 	})
 }

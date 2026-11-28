@@ -61,7 +61,26 @@ func (h *harness) metrics(t *testing.T) map[string]metricdata.Histogram[float64]
 	out := map[string]metricdata.Histogram[float64]{}
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
-			out[m.Name] = m.Data.(metricdata.Histogram[float64])
+			if hist, ok := m.Data.(metricdata.Histogram[float64]); ok {
+				out[m.Name] = hist
+			}
+		}
+	}
+	return out
+}
+
+func (h *harness) counters(t *testing.T) map[string]metricdata.Sum[int64] {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	if err := h.reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]metricdata.Sum[int64]{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if sum, ok := m.Data.(metricdata.Sum[int64]); ok {
+				out[m.Name] = sum
+			}
 		}
 	}
 	return out
@@ -364,6 +383,71 @@ func TestAllowMetricsDropsWhatIsNotAllowedEvenOnAnExemplar(t *testing.T) {
 	}
 }
 
+func TestAllowMetricsPassesCheckDraftCounterAndStripsDisallowedKeys(t *testing.T) {
+	set := attribute.NewSet(
+		KeyTenant.String(tenantID.String()),
+		KeyDraftDrafter.String("template"),
+		KeyDraftOutcome.String("proposed"),
+		attribute.String("user.email", "ada@example.org"),
+	)
+	rm := &metricdata.ResourceMetrics{ScopeMetrics: []metricdata.ScopeMetrics{{Metrics: []metricdata.Metrics{
+		{Name: MetricCheckDraftAttempts, Data: metricdata.Sum[int64]{
+			IsMonotonic: true,
+			DataPoints: []metricdata.DataPoint[int64]{{
+				Attributes: set,
+				Value:      3,
+				Exemplars:  []metricdata.Exemplar[int64]{{FilteredAttributes: []attribute.KeyValue{attribute.String("user.email", "ada@example.org")}, Value: 1}},
+			}},
+		}},
+		{Name: MetricCheckDraftAttempts, Data: metricdata.Sum[int64]{
+			IsMonotonic: false,
+			DataPoints:  []metricdata.DataPoint[int64]{{Attributes: set, Value: 1}},
+		}},
+		{Name: "other.counter", Data: metricdata.Sum[int64]{
+			IsMonotonic: true,
+			DataPoints:  []metricdata.DataPoint[int64]{{Attributes: set, Value: 1}},
+		}},
+	}}}}
+	capture := &captureExporter{}
+	if err := (allowMetrics{capture}).Export(context.Background(), rm); err != nil {
+		t.Fatal(err)
+	}
+	metrics := capture.got.ScopeMetrics[0].Metrics
+	if len(metrics) != 1 || metrics[0].Name != MetricCheckDraftAttempts {
+		t.Fatalf("metrics = %v, want only monotonic %s", metrics, MetricCheckDraftAttempts)
+	}
+	point := metrics[0].Data.(metricdata.Sum[int64]).DataPoints[0]
+	got := keysOf(point.Attributes.ToSlice())
+	if len(got) != 3 || got["ipso.check_draft.drafter"] != "template" || got["ipso.check_draft.outcome"] != "proposed" {
+		t.Errorf("point attributes = %v", got)
+	}
+	if len(point.Exemplars[0].FilteredAttributes) != 0 {
+		t.Errorf("exemplar kept %v", point.Exemplars[0].FilteredAttributes)
+	}
+}
+
+func TestRecordCheckDraftBoundsDrafterAndOutcome(t *testing.T) {
+	h := newHarness(t)
+	h.t.RecordCheckDraft(context.Background(), tenantID, "template", "outside_catalog")
+	h.t.RecordCheckDraft(context.Background(), tenantID, "injected-drafter", "injected-outcome")
+	sum, ok := h.counters(t)[MetricCheckDraftAttempts]
+	if !ok {
+		t.Fatalf("missing counter %s", MetricCheckDraftAttempts)
+	}
+	if len(sum.DataPoints) != 2 {
+		t.Fatalf("got %d points, want 2", len(sum.DataPoints))
+	}
+	seen := map[string]int64{}
+	for _, p := range sum.DataPoints {
+		attrs := keysOf(p.Attributes.ToSlice())
+		onlyAllowed(t, "check draft counter", attrs)
+		seen[attrs["ipso.check_draft.drafter"]+":"+attrs["ipso.check_draft.outcome"]] = p.Value
+	}
+	if seen["template:outside_catalog"] != 1 || seen["_OTHER:_OTHER"] != 1 {
+		t.Fatalf("seen = %v", seen)
+	}
+}
+
 func TestTheViewRemovesAKeyThatIsNotAllowed(t *testing.T) {
 	h := newHarness(t)
 	h.t.http.Record(context.Background(), 1, metric.WithAttributes(KeyRoute.String("/v1/x"), attribute.String("enduser.id", "ada")))
@@ -523,6 +607,7 @@ func TestExportsOverOTLPWithOnlyAllowedKeys(t *testing.T) {
 	tel.Handler(tenantID, mux).ServeHTTP(httptest.NewRecorder(), req)
 	_, end := tel.StartJob(context.Background(), "premise_sweep", tenantID, time.Time{})
 	end(nil)
+	tel.RecordCheckDraft(context.Background(), tenantID, "template", "proposed")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -586,7 +671,15 @@ func TestExportsOverOTLPWithOnlyAllowedKeys(t *testing.T) {
 			for _, sm := range rm.ScopeMetrics {
 				for _, m := range sm.Metrics {
 					names = append(names, m.Name)
-					for _, p := range m.GetHistogram().DataPoints {
+					for _, p := range m.GetHistogram().GetDataPoints() {
+						check("metric "+m.Name, p.Attributes)
+						for _, e := range p.Exemplars {
+							if len(e.FilteredAttributes) != 0 {
+								t.Errorf("metric %s: an exemplar kept %v", m.Name, e.FilteredAttributes)
+							}
+						}
+					}
+					for _, p := range m.GetSum().GetDataPoints() {
 						check("metric "+m.Name, p.Attributes)
 						for _, e := range p.Exemplars {
 							if len(e.FilteredAttributes) != 0 {

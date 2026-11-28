@@ -1,7 +1,8 @@
 // Package worker runs the job runtime of ADR-0096 for one tenant: River on the registry's PostgreSQL,
 // started only after the gates of the api role (ADR-0097). The jobs built so far are the hourly waiver
 // notice sweep, the premise sweep with its probes, the sweep of the exports a tenant admin asks for
-// with the job that builds each one (ADR-0111), and the hourly chat digest (ADR-0138).
+// with the job that builds each one (ADR-0111), the hourly chat digest (ADR-0138), and the hourly check
+// drafting sweep with per-decision drafting jobs when the LLM gateway is configured (ADR-0176).
 package worker
 
 import (
@@ -20,6 +21,8 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/ipsofacto-io/ipso-server/internal/llmgw"
+	"github.com/ipsofacto-io/ipso-server/internal/proposals"
 	"github.com/ipsofacto-io/ipso-server/internal/registry"
 	"github.com/ipsofacto-io/ipso-server/internal/rls"
 	"github.com/ipsofacto-io/ipso-server/internal/telemetry"
@@ -50,6 +53,9 @@ type Config struct {
 	// HeartbeatPath is the file the chart's probe reads (ADR-0140). Empty skips the file, which is how
 	// the tests run. The command sets it, and the first write happens after the start gates pass.
 	HeartbeatPath string
+	// Gateway runs LLM calls for automatic check drafting (ADR-0176) under the tenant's monthly budget
+	// and region routes. Nil leaves check drafting disabled.
+	Gateway *llmgw.Gateway
 }
 
 // Run runs the start gates, then works jobs until ctx ends. It fails before any job is fetched when the
@@ -149,26 +155,44 @@ func newClient(cfg Config, db *sql.DB, notify notifyFunc, probe prober) (*river.
 		db: db, tenant: cfg.Tenant, log: cfg.Log, run: tenancy.RunStoredExport, fail: tenancy.FailExport,
 	})
 	river.AddWorker(workers, &chatDigests{db: db, tenant: cfg.Tenant, log: cfg.Log})
+	queues := map[string]river.QueueConfig{
+		waiverNoticesQueue: {MaxWorkers: 1},
+		premiseSweepQueue:  {MaxWorkers: 1},
+		premiseProbeQueue:  {MaxWorkers: premiseProbeWorkers},
+		// One export at a time: a tenant holds one, and each reads the whole tenant (ADR-0111).
+		tenantExportSweepQueue: {MaxWorkers: 1},
+		tenantExportQueue:      {MaxWorkers: 1},
+		chatDigestsQueue:       {MaxWorkers: 1},
+	}
+	periodic := []*river.PeriodicJob{
+		waiverNoticesPeriodic(cfg.Tenant),
+		premiseSweepPeriodic(cfg.Tenant),
+		tenantExportSweepPeriodic(cfg.Tenant),
+		chatDigestsPeriodic(cfg.Tenant),
+	}
+	if cfg.Gateway != nil {
+		gw := cfg.Gateway
+		river.AddWorker(workers, &checkDraftSweep{
+			db: db, tenant: cfg.Tenant, log: cfg.Log,
+			due: proposals.DueCheckDrafts, insert: insertCheckDrafts,
+		})
+		river.AddWorker(workers, &checkDraft{
+			db: db, tenant: cfg.Tenant, log: cfg.Log, telemetry: cfg.Telemetry,
+			draft: func(ctx context.Context, db *sql.DB, tenant, decisionID uuid.UUID, version int, onOutcome proposals.DraftOutcomeFunc) (proposals.DraftResult, error) {
+				return proposals.DraftForDecision(ctx, db, gw.For(tenant), gw.ForSchema(tenant), tenant, decisionID, version, onOutcome)
+			},
+		})
+		queues[checkDraftSweepQueue] = river.QueueConfig{MaxWorkers: 1}
+		queues[checkDraftQueue] = river.QueueConfig{MaxWorkers: checkDraftWorkers}
+		periodic = append(periodic, checkDraftSweepPeriodic(cfg.Tenant))
+	}
 	return river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
-		Logger:     cfg.Log,
-		Middleware: middleware(cfg),
-		Schema:     riverSchema,
-		Workers:    workers,
-		Queues: map[string]river.QueueConfig{
-			waiverNoticesQueue: {MaxWorkers: 1},
-			premiseSweepQueue:  {MaxWorkers: 1},
-			premiseProbeQueue:  {MaxWorkers: premiseProbeWorkers},
-			// One export at a time: a tenant holds one, and each reads the whole tenant (ADR-0111).
-			tenantExportSweepQueue: {MaxWorkers: 1},
-			tenantExportQueue:      {MaxWorkers: 1},
-			chatDigestsQueue:       {MaxWorkers: 1},
-		},
-		PeriodicJobs: []*river.PeriodicJob{
-			waiverNoticesPeriodic(cfg.Tenant),
-			premiseSweepPeriodic(cfg.Tenant),
-			tenantExportSweepPeriodic(cfg.Tenant),
-			chatDigestsPeriodic(cfg.Tenant),
-		},
+		Logger:            cfg.Log,
+		Middleware:        middleware(cfg),
+		Schema:            riverSchema,
+		Workers:           workers,
+		Queues:            queues,
+		PeriodicJobs:      periodic,
 		ReindexerSchedule: river.NeverSchedule(),
 		SoftStopTimeout:   softStop,
 	})

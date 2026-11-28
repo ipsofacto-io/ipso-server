@@ -78,6 +78,23 @@ func (r *Recorder) Points(t testing.TB, name string) []metricdata.HistogramDataP
 	return nil
 }
 
+// SumPoints are the data points of the integer sum counter with the name.
+func (r *Recorder) SumPoints(t testing.TB, name string) []metricdata.DataPoint[int64] {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	if err := r.reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name == name {
+				return m.Data.(metricdata.Sum[int64]).DataPoints
+			}
+		}
+	}
+	return nil
+}
+
 // Attrs is a set of attributes as strings.
 func Attrs(kvs []attribute.KeyValue) map[string]string {
 	out := map[string]string{}
@@ -110,6 +127,12 @@ func (r *Recorder) CheckKeys(t testing.TB) {
 			for _, e := range p.Exemplars {
 				check("an exemplar of "+name, e.FilteredAttributes)
 			}
+		}
+	}
+	for _, p := range r.SumPoints(t, telemetry.MetricCheckDraftAttempts) {
+		check("metric "+telemetry.MetricCheckDraftAttempts, p.Attributes.ToSlice())
+		for _, e := range p.Exemplars {
+			check("an exemplar of "+telemetry.MetricCheckDraftAttempts, e.FilteredAttributes)
 		}
 	}
 }

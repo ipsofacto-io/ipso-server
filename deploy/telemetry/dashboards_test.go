@@ -12,9 +12,11 @@ import (
 	"github.com/ipsofacto-io/ipso-server/internal/telemetry"
 )
 
-// The histograms the code records, as Prometheus names them when it takes them over OTLP: the unit is a suffix
-// of the name, and a histogram is three series.
-var emitted = map[string]bool{}
+// The metrics the code records, as Prometheus names them when it takes them over OTLP: histograms
+// carry three series (_bucket, _count, _sum), and monotonic counters carry _total (ADR-0155, ADR-0176).
+var emitted = map[string]bool{
+	"ipso_check_draft_attempts_total": true,
+}
 
 func init() {
 	for _, base := range []string{"http_server_request_duration_seconds", "ipso_job_duration_seconds", "mcp_server_operation_duration_seconds"} {
@@ -87,7 +89,7 @@ var (
 	selectorPattern = regexp.MustCompile(`\{([^{}]*)\}`)
 	byPattern       = regexp.MustCompile(`\bby\s*\(([^)]*)\)`)
 	legendPattern   = regexp.MustCompile(`\{\{\s*([a-z_]+)\s*\}\}`)
-	namePattern     = regexp.MustCompile(`\b[a-z][a-z0-9_]*_(?:bucket|count|sum)\b`)
+	namePattern     = regexp.MustCompile(`\b[a-z][a-z0-9_]*_(?:bucket|count|sum|total)\b`)
 	jobPattern      = regexp.MustCompile(`job="([^"]*)"`)
 	variablePattern = regexp.MustCompile(`\$\{?[A-Za-z_]+\}?`)
 	// A label of a dashboard never names an individual, whatever the data holds (ADR-0012).

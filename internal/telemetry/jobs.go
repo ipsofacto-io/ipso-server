@@ -121,3 +121,32 @@ func knownTool(name string) bool {
 	}
 	return false
 }
+
+// RecordCheckDraft counts one check drafting attempt with bounded drafter and outcome labels (ADR-0176).
+// Unknown values are mapped to _OTHER so unbounded text can never leave the process.
+func (t *Telemetry) RecordCheckDraft(ctx context.Context, tenant uuid.UUID, drafter, outcome string) {
+	if !t.on() || t.checkDraft == nil {
+		return
+	}
+	attrs := withTenant([]attribute.KeyValue{
+		KeyDraftDrafter.String(draftDrafterOf(drafter)),
+		KeyDraftOutcome.String(draftOutcomeOf(outcome)),
+	}, tenant)
+	t.checkDraft.Add(ctx, 1, metric.WithAttributes(attrs...))
+}
+
+func draftDrafterOf(drafter string) string {
+	switch drafter {
+	case "template", "rule":
+		return drafter
+	}
+	return "_OTHER"
+}
+
+func draftOutcomeOf(outcome string) string {
+	switch outcome {
+	case "proposed", "none", "unfit", "outside_catalog", "malformed", "failed", "budget", "error":
+		return outcome
+	}
+	return "_OTHER"
+}
