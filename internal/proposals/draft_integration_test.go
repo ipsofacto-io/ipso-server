@@ -18,8 +18,17 @@ import (
 	"github.com/ipsofacto-io/ipso-server/internal/registry"
 )
 
+func seedTenant(t *testing.T, db *sql.DB, tenant uuid.UUID) {
+	t.Helper()
+	if _, err := pgtest.Exec(t.Context(), db, tenant.String(), `
+		INSERT INTO tenancy.tenant (tenant_id, name) VALUES ($1, 'synthetic tenant') ON CONFLICT DO NOTHING`, tenant); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func seedDecisionInForce(t *testing.T, db *sql.DB, tenant uuid.UUID, version int, body map[string]any) uuid.UUID {
 	t.Helper()
+	seedTenant(t, db, tenant)
 	decisionID := uuid.New()
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -44,6 +53,7 @@ func seedDecisionInForce(t *testing.T, db *sql.DB, tenant uuid.UUID, version int
 
 func seedHumanPrincipal(t *testing.T, db *sql.DB, tenant uuid.UUID) uuid.UUID {
 	t.Helper()
+	seedTenant(t, db, tenant)
 	var id uuid.UUID
 	if err := pgtest.Scan(t.Context(), db, tenant.String(), `
 		INSERT INTO identity.principal (tenant_id, kind, name)
@@ -248,9 +258,9 @@ func TestInsertCheckFixturesRequiresDecisionInForceAndHumanPrincipal(t *testing.
 	// Agent principal is refused by database trigger check_fixture_author.
 	var agentID uuid.UUID
 	if err := pgtest.Scan(ctx, db, tenantA.String(), `
-		INSERT INTO identity.principal (tenant_id, kind, name)
-		VALUES ($1, 'agent', 'bot')
-		RETURNING id`, []any{tenantA}, &agentID); err != nil {
+		INSERT INTO identity.principal (tenant_id, kind, name, sponsor_id)
+		VALUES ($1, 'agent', 'bot', $2)
+		RETURNING id`, []any{tenantA, person}, &agentID); err != nil {
 		t.Fatal(err)
 	}
 	d := seedDecisionInForce(t, db, tenantA, 1, map[string]any{"title": "No .env", "statement": "No .env files."})

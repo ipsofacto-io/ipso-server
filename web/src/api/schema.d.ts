@@ -364,6 +364,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/decisions/{decisionID}/check-fixtures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach person-written agent-edit fixtures to a decision version in force for DraftCheck.
+         * @description Only a person takes it, so an agent receives 403, and the role policy must cover every scope of the decision (ADR-0108, ADR-0176). Fixtures are insert-only once per decision version in force; a second submission for the same version is 409, and a decision with no version in force is 404. At least one edit to deny and one edit to allow (2 to 50 total) are required.
+         */
+        post: operations["create_check_fixtures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/check-proposals": {
         parameters: {
             query?: never;
@@ -1524,6 +1544,25 @@ export interface components {
             proposal_id: string;
             /** @enum {string} */
             outcome: "approved" | "rejected";
+        };
+        CheckFixture: {
+            tool: string;
+            path?: string;
+            content?: string;
+            added?: string;
+            command?: string;
+            deny: boolean;
+        };
+        CheckFixturesRequest: {
+            fixtures: components["schemas"]["CheckFixture"][];
+        };
+        CheckFixtures: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            decision_id: string;
+            decision_version: number;
+            fixtures_total: number;
         };
         Proposal: {
             /** Format: uuid */
@@ -2709,6 +2748,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckApproval"];
+                };
+            };
+            400: components["responses"]["InvalidQuery"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            503: components["responses"]["Timeout"];
+        };
+    };
+    create_check_fixtures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decisionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckFixturesRequest"];
+            };
+        };
+        responses: {
+            /** @description The fixture set that was stored for the decision version in force. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckFixtures"];
                 };
             };
             400: components["responses"]["InvalidQuery"];

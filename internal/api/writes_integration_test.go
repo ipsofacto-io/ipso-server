@@ -248,6 +248,12 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 		"name": "prod-agent", "repo": "acme/api", "env": "prod", "public_key": agentPEM,
 	})
 	s.expect(http.StatusNoContent, personA, http.MethodDelete, "/v1/agent-pins/"+idOf(t, pinned, "id").String(), nil)
+	s.expect(http.StatusCreated, approverA, http.MethodPost, "/v1/decisions/"+mtls.String()+"/check-fixtures", map[string]any{
+		"fixtures": []map[string]any{
+			{"tool": "Write", "path": "config/.env", "content": "KEY=1", "deny": true},
+			{"tool": "Write", "path": "config/app.yaml", "content": "port: 8080", "deny": false},
+		},
+	})
 
 	// The waiver names the person who recorded it, taken from the session and not from the body.
 	var approverID uuid.UUID
@@ -295,8 +301,8 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 	if subject := byAction["api.set_llm_policy"].Subject; !strings.Contains(subject, "advisory_repositories=2 sha256=") || strings.Contains(subject, "acme/") {
 		t.Errorf("the llm policy entry is %q", subject)
 	}
-	if len(s.logged()) != before+16 {
-		t.Errorf("%d entries after the clearance, host, approvals, export request, invitation, role binding, name erasure, human proposal+approval, policies and agent pin, from %d", len(s.logged()), before)
+	if len(s.logged()) != before+17 {
+		t.Errorf("%d entries after the clearance, host, approvals, export request, invitation, role binding, name erasure, human proposal+approval, policies, agent pin and check fixtures, from %d", len(s.logged()), before)
 	}
 
 	// A repository that is not owner/name refuses the whole policy, and the list stays as it was.
@@ -1032,7 +1038,10 @@ func TestAPersonAttachesCheckFixturesOnceAndScoped(t *testing.T) {
 	s.expect(http.StatusForbidden, repoApproverA, http.MethodPost, "/v1/decisions/"+f.tls.String()+"/check-fixtures", valid)
 	// Invalid fixtures (missing allow edit) return 400.
 	s.expect(http.StatusBadRequest, repoApproverA, http.MethodPost, path, map[string]any{
-		"fixtures": []map[string]any{{"tool": "Write", "path": "a.env", "deny": true}},
+		"fixtures": []map[string]any{
+			{"tool": "Write", "path": "a.env", "deny": true},
+			{"tool": "Write", "path": "b.env", "deny": true},
+		},
 	})
 	// Unknown decision returns 404 for a tenant-wide approver.
 	s.expect(http.StatusNotFound, approverA, http.MethodPost, "/v1/decisions/"+uuid.New().String()+"/check-fixtures", valid)
