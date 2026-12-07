@@ -10,6 +10,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -87,11 +88,16 @@ func evaluation(result string) Evaluation {
 	return ev
 }
 
+// due is the keys of DuePremises. The kind and the mark of each have tests of their own.
 func due(t *testing.T, r registryDB, tenant uuid.UUID) ([]PremiseRef, int) {
 	t.Helper()
-	refs, skipped, err := DuePremises(t.Context(), r.app, tenant)
+	got, skipped, err := DuePremises(t.Context(), r.app, tenant)
 	if err != nil {
 		t.Fatalf("DuePremises: %v", err)
+	}
+	var refs []PremiseRef
+	for _, item := range got {
+		refs = append(refs, item.Ref)
 	}
 	return refs, skipped
 }
@@ -422,5 +428,121 @@ func TestTheFunctionsRefuseWhatTheyCannotTrust(t *testing.T) {
 	}
 	if _, err := RecordEvaluation(ctx, r.app, tenantA, Evaluation{Ref: ref, Result: "waived"}); !errors.Is(err, ErrInvalidQuery) {
 		t.Errorf("RecordEvaluation with an unknown result: %v", err)
+	}
+}
+
+const eolPremise = `{"id":"runtime-line","statement":"The 22 line is patched.","every":7,"probe":{"kind":"prompt","url":"https://status.example.com/eol"}}`
+
+func promptEvaluation(result string) Evaluation {
+	ev := Evaluation{
+		Ref:  PremiseRef{Decision: premiseDecision, ID: "runtime-line"},
+		Kind: PremisePrompt, Result: result, URL: "https://status.example.com/eol",
+		BodySHA256: bytes.Repeat([]byte{0xcd}, 32),
+	}
+	if result != "error" {
+		ev.Quote, ev.Model, ev.PromptVersion = "The 22 line is no longer patched.", "model-1", "premise-prompt-v1"
+	}
+	return ev
+}
+
+func TestAPromptPremiseIsDueWithItsKindStatementAndMark(t *testing.T) {
+	for name, test := range map[string]struct {
+		extra     string
+		sensitive bool
+	}{
+		"not marked":       {``, false},
+		"marked false":     {`"sensitive":false,"tags":["data"],`, false},
+		"marked sensitive": {`"sensitive":true,`, true},
+		"tagged sensitive": {`"tags":["sensitive"],`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRegistryDB(t)
+			r.premiseOn(t, tenantA, premiseDecision, inForce, `{`+test.extra+`"premises":[`+eolPremise+`]}`)
+			refs, skipped, err := DuePremises(t.Context(), r.app, tenantA)
+			want := DueRef{Ref: PremiseRef{premiseDecision, "runtime-line"}, Prompt: true, Sensitive: test.sensitive}
+			if err != nil || skipped != 0 || len(refs) != 1 || refs[0] != want {
+				t.Fatalf("due = %+v, skipped %d, %v", refs, skipped, err)
+			}
+			got, found, err := DuePremise(t.Context(), r.app, tenantA, want.Ref)
+			if err != nil || !found || got.Kind != PremisePrompt || got.Statement != "The 22 line is patched." ||
+				got.URL != "https://status.example.com/eol" || got.Pointer != "" || got.Expected != nil || got.Sensitive != test.sensitive {
+				t.Fatalf("premise = %+v, %v, %v", got, found, err)
+			}
+		})
+	}
+}
+
+func TestAPromptPremiseThatBreaksItsShapeIsSkipped(t *testing.T) {
+	r := newRegistryDB(t)
+	probe := func(id, statement, probe string) string {
+		return `{"id":"` + id + `","statement":` + statement + `,"every":7,"probe":` + probe + `}`
+	}
+	const url = `"url":"https://status.example.com/eol"`
+	r.premiseOn(t, tenantA, premiseDecision, inForce, premiseBody(
+		probe("with-pointer", `"s"`, `{"kind":"prompt",`+url+`,"pointer":""}`),
+		probe("with-equals", `"s"`, `{"kind":"prompt",`+url+`,"equals":1}`),
+		probe("other-kind", `"s"`, `{"kind":"question",`+url+`}`),
+		probe("kind-json", `"s"`, `{"kind":"json",`+url+`,"pointer":"/a","equals":1}`),
+		probe("no-statement", `""`, `{"kind":"prompt",`+url+`}`),
+		probe("long-statement", `"`+strings.Repeat("s", 501)+`"`, `{"kind":"prompt",`+url+`}`),
+		probe("bad-url", `"s"`, `{"kind":"prompt","url":"http://status.example.com/eol"}`),
+	))
+	if refs, skipped := due(t, r, tenantA); len(refs) != 0 || skipped != 7 {
+		t.Fatalf("due = %v, skipped %d, want none and 7", refs, skipped)
+	}
+}
+
+func TestAPromptFailOpensAReasonThatReadsItsQuoteAndModel(t *testing.T) {
+	r := newRegistryDB(t)
+	r.premiseOn(t, tenantA, premiseDecision, inForce, premiseBody(eolPremise))
+	for result, opens := range map[string]bool{"pass": false, "error": false} {
+		if opened, err := RecordEvaluation(t.Context(), r.app, tenantA, promptEvaluation(result)); err != nil || opened != opens {
+			t.Fatalf("%s: opened %v, %v", result, opened, err)
+		}
+	}
+	if opened, err := RecordEvaluation(t.Context(), r.app, tenantA, promptEvaluation("fail")); err != nil || !opened {
+		t.Fatalf("fail: opened %v, %v", opened, err)
+	}
+	reasons, err := OpenPremiseReasons(t.Context(), r.app, tenantA, Page{Limit: 10})
+	if err != nil || len(reasons) != 1 {
+		t.Fatalf("reasons = %+v, %v", reasons, err)
+	}
+	got := reasons[0]
+	if got.Kind != PremisePrompt || got.Quote != "The 22 line is no longer patched." || got.Model != "model-1" ||
+		got.PromptVersion != "premise-prompt-v1" || got.Pointer != "" || got.Expected != nil || got.Observed != nil {
+		t.Errorf("reason = %+v", got)
+	}
+	// Health says that a model gave the reason, and reads a row with no pointer.
+	now := time.Now().Add(time.Minute)
+	health, err := DecisionHealthByRef(t.Context(), r.app, tenantA, premiseDecision.String(), "", "", now, now)
+	if err != nil {
+		t.Fatalf("health: %v", err)
+	}
+	alerts := health.Validity.OpenPremiseReasons
+	want := "https://status.example.com/eol AI-generated: model-1, prompt premise-prompt-v1"
+	if len(alerts) != 1 || alerts[0].ReasonCode != "premise_failed" || alerts[0].Detail != want {
+		t.Errorf("alerts = %+v", alerts)
+	}
+}
+
+func TestTheTableRefusesAPromptEvaluationOfAnotherShape(t *testing.T) {
+	r := newRegistryDB(t)
+	r.premiseOn(t, tenantA, premiseDecision, inForce, premiseBody(eolPremise))
+	for name, change := range map[string]func(*Evaluation){
+		"a fail with no quote":   func(e *Evaluation) { e.Quote = "" },
+		"a fail with no model":   func(e *Evaluation) { e.Model = "" },
+		"a fail with no digest":  func(e *Evaluation) { e.BodySHA256 = nil },
+		"a quote over 512 bytes": func(e *Evaluation) { e.Quote = strings.Repeat("q", 513) },
+		"an error with a quote":  func(e *Evaluation) { e.Result = "error" },
+		"a prompt with values":   func(e *Evaluation) { e.Expected, e.Observed = []byte("1"), []byte("2") },
+		"a JSON row with a quote": func(e *Evaluation) {
+			e.Kind, e.Pointer, e.Expected, e.Observed = PremiseJSON, "/a", []byte("1"), []byte("2")
+		},
+	} {
+		ev := promptEvaluation("fail")
+		change(&ev)
+		if _, err := RecordEvaluation(t.Context(), r.app, tenantA, ev); err == nil {
+			t.Errorf("%s was stored", name)
+		}
 	}
 }

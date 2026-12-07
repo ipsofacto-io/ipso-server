@@ -7,6 +7,7 @@ import type { PremiseHost, PremiseReason } from '../api/types';
 import { Button, TextField } from '../brand';
 import { Confirm, useActionsFocus, type Report } from '../components/Confirm';
 import { ErrorNotice } from '../components/ErrorNotice';
+import { ModelLabel } from '../components/ModelLabel';
 import { Page } from '../components/Page';
 import { Queue, QUEUE_PAGE } from '../components/Queue';
 import { ExternalLink } from '../components/Safe';
@@ -62,6 +63,9 @@ function ClearAction({ reason, report }: { reason: PremiseReason; report(report:
 }
 
 function Reason({ reason, report }: { reason: PremiseReason; report(report: Report): void }) {
+  // A prompt probe asked a model about a page of prose, so its reason is AI-generated and shows the passage the answer
+  // rests on instead of a compared value (ADR-0179).
+  const prompt = reason.kind === 'prompt';
   return (
     <>
       <header className="card-head">
@@ -86,20 +90,36 @@ function Reason({ reason, report }: { reason: PremiseReason; report(report: Repo
             <ExternalLink href={reason.url}>{reason.url}</ExternalLink>
           </dd>
         </div>
-        <div>
-          <dt>Pointer</dt>
-          <dd className="mono">{reason.pointer}</dd>
-        </div>
-        <div>
-          <dt>Expected</dt>
-          <dd className="mono">{premiseValue(reason.expected)}</dd>
-        </div>
-        <div>
-          <dt>Observed</dt>
-          <dd className="mono">{premiseValue(reason.observed)}</dd>
-        </div>
+        {prompt ? (
+          <>
+            <div>
+              <dt>Quote</dt>
+              <dd>{reason.quote}</dd>
+            </div>
+            <ModelLabel modelID={reason.model_id ?? ''} promptVersion={reason.prompt_version} />
+          </>
+        ) : (
+          <>
+            <div>
+              <dt>Pointer</dt>
+              <dd className="mono">{reason.pointer}</dd>
+            </div>
+            <div>
+              <dt>Expected</dt>
+              <dd className="mono">{premiseValue(reason.expected)}</dd>
+            </div>
+            <div>
+              <dt>Observed</dt>
+              <dd className="mono">{premiseValue(reason.observed)}</dd>
+            </div>
+          </>
+        )}
       </dl>
-      <p className="muted">The observed value was read from a public URL, so it is shown as text and nothing in it is run.</p>
+      <p className="muted">
+        {prompt
+          ? 'A model read the page at this URL and answered that it no longer supports the premise. The quote is from that page, so it is shown as text and nothing in it is run. The answer can be wrong: read the page before you act.'
+          : 'The observed value was read from a public URL, so it is shown as text and nothing in it is run.'}
+      </p>
       <ClearAction reason={reason} report={report} />
     </>
   );

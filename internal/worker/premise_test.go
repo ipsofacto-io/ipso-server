@@ -44,7 +44,7 @@ func probeJobFor(tenant uuid.UUID) *river.Job[PremiseProbeArgs] {
 func TestTheSweepCancelsAJobForAnotherTenantBeforeTheDatabaseIsTouched(t *testing.T) {
 	w := &premiseSweep{
 		tenant: tenantA, log: slog.New(slog.DiscardHandler),
-		due: func(context.Context, *sql.DB, uuid.UUID) ([]registry.PremiseRef, int, error) {
+		due: func(context.Context, *sql.DB, uuid.UUID) ([]registry.DueRef, int, error) {
 			t.Error("the sweep read premises for a job that names another tenant")
 			return nil, 0, nil
 		},
@@ -61,11 +61,14 @@ func TestTheSweepCancelsAJobForAnotherTenantBeforeTheDatabaseIsTouched(t *testin
 }
 
 func TestTheSweepQueuesOneProbeForEachDuePremiseOfItsTenant(t *testing.T) {
-	refs := []registry.PremiseRef{{Decision: decisionA, ID: "postgres-major"}, {Decision: decisionA, ID: "node-lts"}}
+	refs := []registry.DueRef{
+		{Ref: registry.PremiseRef{Decision: decisionA, ID: "postgres-major"}},
+		{Ref: registry.PremiseRef{Decision: decisionA, ID: "node-lts"}},
+	}
 	var queued []PremiseProbeArgs
 	w := &premiseSweep{
 		tenant: tenantA, log: slog.New(slog.DiscardHandler),
-		due: func(_ context.Context, _ *sql.DB, tenant uuid.UUID) ([]registry.PremiseRef, int, error) {
+		due: func(_ context.Context, _ *sql.DB, tenant uuid.UUID) ([]registry.DueRef, int, error) {
 			if tenant != tenantA {
 				t.Errorf("due premises read for %s", tenant)
 			}
@@ -104,8 +107,8 @@ func TestTheSweepStoresAFailureAsItsOperationAndClassOnly(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := &premiseSweep{
 				tenant: tenantA, log: slog.New(slog.DiscardHandler),
-				due: func(context.Context, *sql.DB, uuid.UUID) ([]registry.PremiseRef, int, error) {
-					return []registry.PremiseRef{{Decision: decisionA, ID: "postgres-major"}}, 0, tt.due
+				due: func(context.Context, *sql.DB, uuid.UUID) ([]registry.DueRef, int, error) {
+					return []registry.DueRef{{Ref: registry.PremiseRef{Decision: decisionA, ID: "postgres-major"}}}, 0, tt.due
 				},
 				insert: func(context.Context, []PremiseProbeArgs) (int, error) { return 0, tt.insert },
 			}
@@ -126,6 +129,7 @@ func TestEachJobIsInItsOwnQueueAndUniqueWhileItWaitsOrRuns(t *testing.T) {
 	}{
 		{"premise_sweep", PremiseSweepArgs{Tenant: tenantA}.InsertOpts(), premiseSweepQueue, premiseSweepAttempts},
 		{"premise_probe", PremiseProbeArgs{Tenant: tenantA, Decision: decisionA, Premise: "x"}.InsertOpts(), premiseProbeQueue, premiseProbeAttempts},
+		{"premise_prompt", PremisePromptArgs{Tenant: tenantA, Decision: decisionA, Premise: "x"}.InsertOpts(), premisePromptQueue, premisePromptAttempts},
 	}
 	for _, job := range jobs {
 		t.Run(job.name, func(t *testing.T) {
@@ -145,7 +149,8 @@ func TestEachJobIsInItsOwnQueueAndUniqueWhileItWaitsOrRuns(t *testing.T) {
 			}
 		})
 	}
-	if (PremiseSweepArgs{}).Kind() != "premise_sweep" || (PremiseProbeArgs{}).Kind() != "premise_probe" {
+	if (PremiseSweepArgs{}).Kind() != "premise_sweep" || (PremiseProbeArgs{}).Kind() != "premise_probe" ||
+		(PremisePromptArgs{}).Kind() != "premise_prompt" {
 		t.Error("a kind changed, and River matches stored jobs by it")
 	}
 }

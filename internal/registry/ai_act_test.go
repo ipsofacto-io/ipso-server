@@ -63,6 +63,7 @@ func TestAIActGuardrails(t *testing.T) {
 	checkModelLabelComponent(t, filepath.Join(root, "web", "src", "components", "ModelLabel.tsx"))
 	checkViewUsesModelLabel(t, filepath.Join(root, "web", "src", "views", "DecisionDetail.tsx"), "model_id")
 	checkViewUsesModelLabel(t, filepath.Join(root, "web", "src", "views", "NewDecision.tsx"), "ai_generated")
+	checkPromptPremiseReason(t, filepath.Join(root, "web", "src", "views", "Premises.tsx"))
 	checkAdvisoryVerdictSurfaces(t, root)
 	checkSupersessionOffer(t, root)
 }
@@ -165,6 +166,21 @@ func checkInboxLabel(t *testing.T, path string) {
 		if !strings.Contains(functionSource(t, src, name), "<Relations") {
 			t.Errorf("%s must show the relation hints", name)
 		}
+	}
+}
+
+// checkPromptPremiseReason keeps a reason of a prompt probe labelled as AI-generated, with the model and the prompt,
+// and its quote, which is text of a public page, never rendered as markup (ADR-0179).
+func checkPromptPremiseReason(t *testing.T, path string) {
+	t.Helper()
+	checkViewUsesModelLabel(t, path, "model_id")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	src := string(raw)
+	if !strings.Contains(src, "prompt_version") || !strings.Contains(src, "reason.quote") || strings.Contains(src, "dangerouslySetInnerHTML") {
+		t.Errorf("%s must show the quote as text with its model and prompt version", path)
 	}
 }
 

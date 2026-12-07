@@ -23,7 +23,7 @@ docker compose up --build
 | Command | Role / purpose |
 | --- | --- |
 | `ipso-server --role=api` | Serves the control-plane HTTP API ([OpenAPI 3.1](api/openapi.yaml)), embedded web app, browser OIDC login, and optional remote MCP server |
-| `ipso-server --role=worker` | Runs background jobs on PostgreSQL via River: hourly waiver expiry notices, premise probes, tenant export sweeps/exports, and Slack/Teams digests |
+| `ipso-server --role=worker` | Runs background jobs on PostgreSQL via River: hourly waiver expiry notices, premise probes (and prompt probes of prose pages when a gateway is configured), tenant export sweeps/exports, and Slack/Teams digests |
 | `ipso-server migrate` | Applies embedded goose PostgreSQL 18 migrations using `IPSO_MIGRATE_DATABASE_URL` |
 | `ipso-server webhooks` | Handles GitHub App `pull_request` and `push` checks (`ipso / decisions`) and optional LLM decision extraction on merged PRs |
 | `ipso-server runtasks` | Evaluates HCP Terraform / Terraform Enterprise run tasks against a signed policy bundle |

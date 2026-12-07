@@ -16,34 +16,60 @@ type PremiseRef struct {
 	ID       string
 }
 
-// Premise is what the probe of ADR-0053 needs, read from the body of a decision in force. Expected is
-// the compact JSON the comparison holds: the value of equals, or the semver constraint as a JSON string.
+// Kinds of a premise probe. A JSON probe compares one value of a JSON document (ADR-0053). A prompt probe asks a
+// model whether a document of prose still supports the statement (ADR-0179).
+const (
+	PremiseJSON   = "json"
+	PremisePrompt = "prompt"
+)
+
+// Premise is what a probe needs, read from the body of a decision in force. A JSON probe has a pointer and
+// Expected, the compact JSON the comparison holds: the value of equals, or the semver constraint as a JSON
+// string. A prompt probe has neither, and judges Statement. Sensitive marks a decision whose text is never sent
+// to a model (ADR-0072).
 type Premise struct {
 	Ref       PremiseRef
+	Kind      string
 	URL       string
 	Pointer   string
 	Expected  json.RawMessage
 	HasEquals bool
+	Statement string
+	Sensitive bool
+}
+
+// DueRef is one premise that is due, and what decides which job probes it.
+type DueRef struct {
+	Ref       PremiseRef
+	Prompt    bool
+	Sensitive bool
 }
 
 // Evaluation is one probe result to record. Observed and BodySHA256 are nil for an error that read
-// nothing. BodySHA256 is the 32 bytes of the digest.
+// nothing. BodySHA256 is the 32 bytes of the digest. An empty Kind is a JSON probe. A prompt probe records no
+// pointer and no values: a pass or a fail carries the quote, the model and the prompt version, and an error
+// carries the last two when a model answered.
 type Evaluation struct {
-	Ref        PremiseRef
-	Result     string
-	URL        string
-	Pointer    string
-	Expected   json.RawMessage
-	Observed   json.RawMessage
-	BodySHA256 []byte
+	Ref           PremiseRef
+	Kind          string
+	Result        string
+	URL           string
+	Pointer       string
+	Expected      json.RawMessage
+	Observed      json.RawMessage
+	BodySHA256    []byte
+	Quote         string
+	Model         string
+	PromptVersion string
 }
 
 // A premise is on the body of a decision version whose valid period holds the database clock, which is
 // the decision in force now, and it is recordable when it would pass the checks of
 // registry.premise_evaluation: a kebab-case id of at most 128 characters, since a job carries it, an interval of 1 to 365 days, an https URL with a name
 // as its host, a JSON Pointer, and exactly one comparison of at most 1024 bytes. A premise that is not
-// recordable cannot be stored, so it is counted and left alone (ADR-0098). The patterns are those of
-// migration 00006. The casts run only where a pattern has matched, since a plan may evaluate the other
+// recordable cannot be stored, so it is counted and left alone (ADR-0098). A prompt probe is recordable with the
+// same id, interval and URL, no pointer and no comparison, and a statement of 1 to 500 characters (ADR-0179).
+// The patterns are those of migrations 00006 and 00052. The casts run only where a pattern has matched, since a plan may evaluate the other
 // conditions in any order.
 //
 // Due is the rule of ADR-0053: no evaluation yet, or a latest evaluation that began at least every * 24
@@ -51,9 +77,16 @@ type Evaluation struct {
 // trigger uses. Days are fixed 24 hour intervals so the session time zone cannot move a premise across
 // a daylight saving change. There is no next_run column. %s is an extra condition on the decision.
 const (
+	// premiseSensitive is the mark of ADR-0072 on a decision body: sensitive set to anything but false, or the
+	// tag sensitive.
+	premiseSensitive = `
+           (coalesce(d.body -> 'sensitive' NOT IN ('false'::jsonb, 'null'::jsonb), false)
+            OR CASE WHEN jsonb_typeof(d.body -> 'tags') = 'array' THEN jsonb_exists(d.body -> 'tags', 'sensitive')
+                    ELSE false END) AS sensitive`
+
 	premiseItems = `
 WITH items AS (
-    SELECT d.tenant_id, d.decision_id, p.item
+    SELECT d.tenant_id, d.decision_id, p.item,` + premiseSensitive + `
     FROM registry.decision_version d
     CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(d.body -> 'premises') = 'array' THEN d.body -> 'premises' ELSE '[]'::jsonb END
@@ -67,8 +100,12 @@ WITH items AS (
 	// a premise a person is allowed to write is one the sweep can probe.
 	premiseRecordable = `
 ), fields AS (
-    SELECT i.tenant_id, i.decision_id,
+    SELECT i.tenant_id, i.decision_id, i.sensitive,
            CASE WHEN jsonb_typeof(i.item -> 'id') = 'string' THEN i.item ->> 'id' END AS premise_id,
+           CASE WHEN jsonb_typeof(i.item -> 'statement') = 'string' THEN i.item ->> 'statement' END AS statement,
+           coalesce(jsonb_typeof(i.item -> 'probe') = 'object' AND jsonb_exists(i.item -> 'probe', 'kind'), false) AS has_kind,
+           CASE WHEN jsonb_typeof(i.item -> 'probe' -> 'kind') = 'string' THEN i.item -> 'probe' ->> 'kind' END AS kind,
+           coalesce(jsonb_typeof(i.item -> 'probe') = 'object' AND jsonb_exists(i.item -> 'probe', 'pointer'), false) AS has_pointer,
            CASE WHEN jsonb_typeof(i.item -> 'every') = 'number' AND (i.item ->> 'every') ~ '^[0-9]{1,3}$'
                 THEN (i.item ->> 'every')::int END AS every_days,
            CASE WHEN jsonb_typeof(i.item -> 'probe' -> 'url') = 'string' THEN i.item -> 'probe' ->> 'url' END AS url,
@@ -92,10 +129,14 @@ WITH items AS (
                AND char_length(x.url) BETWEEN 1 AND 2048
                AND x.url ~ '^https://[^[:space:]/:@?#]+(:443)?([/?][^[:space:]#]*)?$'
                AND x.url !~ '^https://[0-9.]+(:443)?([/?][^[:space:]#]*)?$'
-               AND x.pointer ~ '^(/([^/~]|~[01])*)*$'
-               AND x.expected IS NOT NULL
-               AND octet_length(x.expected::text) <= 1024
-               AND (NOT x.has_semver OR (jsonb_typeof(x.semver) = 'string' AND (x.semver #>> '{}') <> '')),
+               AND ((NOT x.has_kind
+                     AND x.pointer ~ '^(/([^/~]|~[01])*)*$'
+                     AND x.expected IS NOT NULL
+                     AND octet_length(x.expected::text) <= 1024
+                     AND (NOT x.has_semver OR (jsonb_typeof(x.semver) = 'string' AND (x.semver #>> '{}') <> '')))
+                    OR (x.kind = 'prompt'
+                        AND NOT x.has_pointer AND NOT x.has_equals AND NOT x.has_semver
+                        AND char_length(x.statement) BETWEEN 1 AND 500)),
                false) AS recordable
     FROM expected x`
 
@@ -121,10 +162,12 @@ WITH items AS (
 const (
 	// duePremises reads every premise on a decision in force that is due, and every one that cannot be
 	// recorded, whose id is whatever the body holds or nothing.
-	duePremises = `SELECT decision_id, premise_id, recordable FROM state WHERE due OR NOT recordable ORDER BY decision_id, premise_id`
+	duePremises = `SELECT decision_id, premise_id, recordable, coalesce(kind = 'prompt', false), sensitive
+FROM state WHERE due OR NOT recordable ORDER BY decision_id, premise_id`
 
 	// duePremise reads one premise that is recordable and due.
-	duePremise = `SELECT url, pointer, expected::text, has_equals FROM state WHERE due AND premise_id = $2`
+	duePremise = `SELECT url, pointer, expected::text, has_equals, coalesce(kind = 'prompt', false), statement, sensitive
+FROM state WHERE due AND premise_id = $2`
 
 	hostAllowed = `
 SELECT allowed
@@ -146,12 +189,13 @@ WITH given AS (
     FROM given g
 )
 INSERT INTO registry.premise_evaluation
-    (tenant_id, decision_id, premise_id, result, url, pointer, expected, observed, body_sha256)
+    (tenant_id, decision_id, premise_id, result, url, pointer, expected, observed, body_sha256,
+     kind, quote, model_id, prompt_version)
 SELECT $1::uuid, $2::uuid, $3::text,
        CASE WHEN c.too_big THEN 'error' ELSE $4::text END,
        $5::text, $6::text, c.expected,
        CASE WHEN c.too_big THEN NULL ELSE c.observed END,
-       $9::bytea
+       $9::bytea, $10::text, $11::text, $12::text, $13::text
 FROM checked c
 RETURNING id, result`
 
@@ -176,11 +220,11 @@ WHERE NOT EXISTS (
 // decision and premise id, and how many premises on those decisions it left out because they cannot be
 // recorded. The database clock decides what is due. The tenant must be the one this process serves,
 // because DuePremises trusts it.
-func DuePremises(ctx context.Context, db *sql.DB, tenant uuid.UUID) ([]PremiseRef, int, error) {
+func DuePremises(ctx context.Context, db *sql.DB, tenant uuid.UUID) ([]DueRef, int, error) {
 	if tenant == uuid.Nil {
 		return nil, 0, fmt.Errorf("%w: no tenant", ErrInvalidQuery)
 	}
-	var refs []PremiseRef
+	var refs []DueRef
 	seen := map[PremiseRef]struct{}{}
 	skipped := 0
 	err := readTx(ctx, db, tenant, func(ctx context.Context, tx *sql.Tx) error {
@@ -191,11 +235,11 @@ func DuePremises(ctx context.Context, db *sql.DB, tenant uuid.UUID) ([]PremiseRe
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var (
-				decision   uuid.UUID
-				id         sql.NullString
-				recordable bool
+				decision                      uuid.UUID
+				id                            sql.NullString
+				recordable, prompt, sensitive bool
 			)
-			if err := rows.Scan(&decision, &id, &recordable); err != nil {
+			if err := rows.Scan(&decision, &id, &recordable, &prompt, &sensitive); err != nil {
 				return fmt.Errorf("read due premises: %w", err)
 			}
 			if !recordable {
@@ -207,7 +251,7 @@ func DuePremises(ctx context.Context, db *sql.DB, tenant uuid.UUID) ([]PremiseRe
 			ref := PremiseRef{Decision: decision, ID: id.String}
 			if _, dup := seen[ref]; !dup {
 				seen[ref] = struct{}{}
-				refs = append(refs, ref)
+				refs = append(refs, DueRef{Ref: ref, Prompt: prompt, Sensitive: sensitive})
 			}
 		}
 		return rows.Err()
@@ -228,16 +272,24 @@ func DuePremise(ctx context.Context, db *sql.DB, tenant uuid.UUID, ref PremiseRe
 	got := Premise{Ref: ref}
 	found := false
 	err := readTx(ctx, db, tenant, func(ctx context.Context, tx *sql.Tx) error {
-		var expected string
+		var (
+			pointer, expected, statement sql.NullString
+			prompt                       bool
+		)
 		err := tx.QueryRowContext(ctx, fmt.Sprintf(premiseState, "AND d.decision_id = $1")+duePremise, ref.Decision, ref.ID).
-			Scan(&got.URL, &got.Pointer, &expected, &got.HasEquals)
+			Scan(&got.URL, &pointer, &expected, &got.HasEquals, &prompt, &statement, &got.Sensitive)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("read a premise: %w", err)
 		}
-		got.Expected = json.RawMessage(expected)
+		got.Kind, got.Statement = PremiseJSON, statement.String
+		if prompt {
+			got.Kind = PremisePrompt
+		} else {
+			got.Pointer, got.Expected = pointer.String, json.RawMessage(expected.String)
+		}
 		found = true
 		return nil
 	})
@@ -284,6 +336,17 @@ func RecordEvaluation(ctx context.Context, db *sql.DB, tenant uuid.UUID, ev Eval
 	default:
 		return false, fmt.Errorf("%w: unknown result", ErrInvalidQuery)
 	}
+	// A JSON pointer may be empty, which names the whole document. A prompt probe has none.
+	var pointer any = ev.Pointer
+	switch ev.Kind {
+	case "":
+		ev.Kind = PremiseJSON
+	case PremiseJSON:
+	case PremisePrompt:
+		pointer = nil
+	default:
+		return false, fmt.Errorf("%w: unknown kind", ErrInvalidQuery)
+	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, fmt.Errorf("begin: %w", err)
@@ -297,8 +360,9 @@ func RecordEvaluation(ctx context.Context, db *sql.DB, tenant uuid.UUID, ev Eval
 		stored     string
 	)
 	if err := tx.QueryRowContext(ctx, insertEvaluation,
-		tenant, ev.Ref.Decision, ev.Ref.ID, ev.Result, ev.URL, ev.Pointer,
-		string(ev.Expected), nullableJSON(ev.Observed), nullableBytes(ev.BodySHA256),
+		tenant, ev.Ref.Decision, ev.Ref.ID, ev.Result, ev.URL, pointer,
+		nullableJSON(ev.Expected), nullableJSON(ev.Observed), nullableBytes(ev.BodySHA256),
+		ev.Kind, nullableText(ev.Quote), nullableText(ev.Model), nullableText(ev.PromptVersion),
 	).Scan(&evaluation, &stored); err != nil {
 		return false, fmt.Errorf("record an evaluation: %w", err)
 	}
@@ -325,6 +389,13 @@ func nullableJSON(raw json.RawMessage) any {
 		return nil
 	}
 	return string(raw)
+}
+
+func nullableText(text string) any {
+	if text == "" {
+		return nil
+	}
+	return text
 }
 
 func nullableBytes(raw []byte) any {

@@ -1339,6 +1339,7 @@ describe('the premises page of the web app', () => {
             decision_id: uuid(),
             premise_id: like(PREMISE),
             opened_at: timestamp(KNOWN),
+            kind: regex('^(json|prompt)$', 'json'),
             url: like('https://status.example.com/tls.json'),
             pointer: like('/min'),
             expected: like('1.3'),

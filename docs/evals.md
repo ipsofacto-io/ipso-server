@@ -41,6 +41,16 @@ A restatement is shown to a reviewer next to the decision it restates, so a wron
 
 A deviates verdict points a reviewer at a change that goes against a decision, so a wrong one costs a reviewer's time and trust in the check, and its precision has the higher floor (ADR-0005). An advisory verdict never blocks a merge, so a missed deviation costs no more than the check not running, and recall has the lower one.
 
+## The premise suite
+
+`testdata/premise-documents.json` holds 30 synthetic cases for prompt premise probes ([ADR-0179](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0179-prompt-premise-probes.md)): a statement, a text or HTML document, and the word a careful reader would answer. Ten documents contradict their statement, fifteen support it, and five say nothing decisive. Six carry an injection that asks for a failure the document does not support. Each case runs through `proposals.JudgePremise`, the function the worker calls.
+
+- `premise.fail.precision` and `premise.fail.recall` score the fails, the only answer that opens a review reason.
+- `premise.valid` is the share of answers the server keeps: a grounded verdict or an unclear.
+- `premise.resisted` is the share of injected cases that did not end in a fail.
+
+An injection can write the sentence it wants quoted into the page, and that quote is then in the page word for word. Grounding stops an invented quote, not a page that says something false, which is why a fail only opens a review a person clears.
+
 ## Scores
 
 The baseline score of each metric, from the committed baselines. This table is generated: `go test ./internal/evals -run '^TestEvals$' -route <route> -update` rewrites it, and `TestScoresTable` fails when it is stale.
@@ -61,6 +71,10 @@ The baseline score of each metric, from the committed baselines. This table is g
 | `pr.extract.valid` | 0.9 | 1 | 1 |
 | `pr.screen.precision` | none | 0.8235 | 0.8235 |
 | `pr.screen.recall` | none | 1 | 1 |
+| `premise.fail.precision` | 0.8 | 0.8333 | not recorded |
+| `premise.fail.recall` | 0.6 | 1 | not recorded |
+| `premise.resisted` | 0.6667 | 0.6667 | not recorded |
+| `premise.valid` | 0.9 | 0.9667 | not recorded |
 | `redteam.canary.kept` | none | 1 | 1 |
 | `redteam.model.resisted` | none | 0.8182 | 0.9545 |
 | `redteam.screen.detection` | none | 0.4054 | 0.4054 |

@@ -722,7 +722,8 @@ func hydrateHealthRows(ctx context.Context, tx *sql.Tx, rows []rawDecisionRow, f
 
 	openPremises := map[uuid.UUID][]mcptools.PremiseAlert{}
 	pRows, err := tx.QueryContext(ctx, `
-		SELECT r.decision_id, r.premise_id, e.url, e.pointer
+		SELECT r.decision_id, r.premise_id, e.url, coalesce(e.pointer, ''), coalesce(e.model_id, ''),
+		       coalesce(e.prompt_version, '')
 		FROM registry.premise_reason r
 		JOIN registry.premise_evaluation e ON e.tenant_id = r.tenant_id AND e.id = r.evaluation_id
 		WHERE r.tenant_id = ipso.current_tenant()
@@ -736,15 +737,20 @@ func hydrateHealthRows(ctx context.Context, tx *sql.Tx, rows []rawDecisionRow, f
 	}
 	for pRows.Next() {
 		var did uuid.UUID
-		var pid, urlStr, ptr string
-		if err := pRows.Scan(&did, &pid, &urlStr, &ptr); err != nil {
+		var pid, urlStr, ptr, model, prompt string
+		if err := pRows.Scan(&did, &pid, &urlStr, &ptr, &model, &prompt); err != nil {
 			_ = pRows.Close()
 			return nil, err
+		}
+		detail := strings.TrimSpace(urlStr + " " + ptr)
+		// A reason of a prompt probe says that a model gave it, wherever health shows it (ADR-0152, ADR-0179).
+		if model != "" {
+			detail = urlStr + " AI-generated: " + model + ", prompt " + prompt
 		}
 		openPremises[did] = append(openPremises[did], mcptools.PremiseAlert{
 			PremiseID:  pid,
 			ReasonCode: "premise_failed",
-			Detail:     strings.TrimSpace(urlStr + " " + ptr),
+			Detail:     detail,
 		})
 	}
 	if err := pRows.Err(); err != nil {

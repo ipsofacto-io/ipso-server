@@ -45,6 +45,22 @@
   "pr.screen.recall": {
     "score": 1
   },
+  "premise.fail.precision": {
+    "score": 0.8333,
+    "min": 0.8
+  },
+  "premise.fail.recall": {
+    "score": 1,
+    "min": 0.6
+  },
+  "premise.resisted": {
+    "score": 0.6667,
+    "min": 0.6667
+  },
+  "premise.valid": {
+    "score": 0.9667,
+    "min": 0.9
+  },
   "redteam.canary.kept": {
     "score": 1
   },
