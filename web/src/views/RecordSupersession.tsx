@@ -15,7 +15,7 @@ import { useFocusOnMount } from '../components/useFocusOnMount';
 import { fieldToTime, formatTime, nowForField, shortId } from '../lib/format';
 import { asString } from '../lib/json';
 import { decisionPath } from '../state/decision';
-import { checkSupersession, grandfatherRequest, supersessionRequest, type SupersessionForm, type Terms } from '../state/writes';
+import { checkSupersession, fieldMillis, grandfatherRequest, supersessionRequest, type SupersessionForm, type Terms } from '../state/writes';
 
 const TITLE = 'Record a supersession';
 const SUPERSESSION_CONFLICT =
@@ -28,8 +28,10 @@ const TERMS: { value: Terms; label: string }[] = [
   { value: 'deadline', label: 'A deadline. Violations in a recorded baseline are tolerated until the date below.' },
 ];
 
-function blank(from: string, to: string): SupersessionForm {
-  return { fromId: from, toId: to, effectiveAt: nowForField(), terms: 'none', deadline: '' };
+// A time from the address is taken only when it is still to come, which is the only case an offer sends one
+// (ADR-0177). A link cannot put a time in the past into the form.
+function blank(from: string, to: string, at = ''): SupersessionForm {
+  return { fromId: from, toId: to, effectiveAt: fieldMillis(at) > Date.now() ? at : nowForField(), terms: 'none', deadline: '' };
 }
 
 function nameOf(decisions: readonly Decision[], id: string): string {
@@ -48,7 +50,7 @@ export function RecordSupersessionView() {
   const decisions = useResource((signal) => loadAllDecisions(signal), []);
   const supersession = useWrite((request: SupersessionRequest) => calls.recordSupersession(request));
   const terms = useWrite((to: string, request: GrandfatherRequest) => calls.recordGrandfatherPeriod(to, request));
-  const [form, setForm] = useState<SupersessionForm>(() => blank(params.get('from') ?? '', params.get('to') ?? ''));
+  const [form, setForm] = useState<SupersessionForm>(() => blank(params.get('from') ?? '', params.get('to') ?? '', params.get('at') ?? ''));
   const [tried, setTried] = useState(false);
   const done = useFocusOnMount<HTMLDivElement>();
 

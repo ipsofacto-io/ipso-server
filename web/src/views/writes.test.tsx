@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ids } from '../../fixtures/data.ts';
+import { agentProposals, ids } from '../../fixtures/data.ts';
 import type { FixtureReply } from '../../fixtures/server.ts';
 import { NOW, renderApp, stubFetch } from '../test/render';
 
@@ -439,6 +439,20 @@ describe('recording a supersession', () => {
     expect(await screen.findByLabelText('Decision that ends')).toHaveValue(ids.pinImages);
   });
 
+  it('takes both decisions and a time still to come from the address', async () => {
+    stubFetch();
+    renderApp(`/supersessions/new?from=${ids.pinImages}&to=${ids.useTls}&at=2027-01-01T00:00`);
+    expect(await screen.findByLabelText('Decision that ends')).toHaveValue(ids.pinImages);
+    expect(screen.getByLabelText('Decision that replaces it')).toHaveValue(ids.useTls);
+    expect(screen.getByLabelText('From')).toHaveValue('2027-01-01T00:00');
+  });
+
+  it.each(['2020-01-01T00:00', 'tomorrow', '2027-99-99T00:00'])('starts from now when the time of the address is %s', async (at) => {
+    stubFetch();
+    renderApp(`/supersessions/new?at=${encodeURIComponent(at)}`);
+    expect(await screen.findByLabelText('From')).toHaveValue('2026-11-07T12:00');
+  });
+
   it('records a deadline as the grandfather period of the new decision, after the supersession', async () => {
     const stub = stubFetch();
     const u = user();
@@ -528,6 +542,153 @@ describe('recording a supersession', () => {
     const link = await screen.findByRole('link', { name: 'Supersede this decision' });
     expect(link).toHaveAttribute('href', `/supersessions/new?from=${ids.pinImages}`);
     expect(screen.getByRole('link', { name: 'Record a waiver' })).toHaveAttribute('href', `/waivers/new?decision=${ids.pinImages}`);
+  });
+});
+
+describe('the offer to record a supersession', () => {
+  const OLD = 'Services read secrets from environment files';
+  const NOTE = 'A model said the new decision replaces this one. Nothing is recorded until you send the supersession form.';
+  const LINK = `Record that it replaces ${OLD}`;
+
+  async function approve(u: ReturnType<typeof userEvent.setup>, name: string, startsOn?: string) {
+    await u.click(await screen.findByRole('button', { name: `Approve ${name}` }));
+    const form = await screen.findByRole('form', { name: `Approve ${name}` });
+    change('Owner', 'team:platform');
+    change('Source', 'https://github.com/acme/payments/pull/412');
+    if (startsOn) change('Starts', startsOn);
+    await u.click(await within(form).findByRole('checkbox', { name: 'repo acme/payments' }));
+    await u.click(within(form).getByRole('button', { name: 'Approve and record the decision' }));
+    return (await screen.findByText(`Approved "${name}".`)).closest('[role="status"]') as HTMLElement;
+  }
+
+  const newDecision = (notice: HTMLElement) => within(notice).getByRole('link', { name: 'Open the decision' }).getAttribute('href')?.split('/').pop() ?? '';
+  const target = (link: HTMLElement) => new URL(link.getAttribute('href') ?? '', 'https://app.example.test');
+
+  // A pull request draft with the hints given, approved by a stub, for shapes the fixtures do not hold.
+  function hinted(decisions: { decision_id: string; title: string; relation: string }[]) {
+    const proposal = {
+      id: PROPOSAL,
+      kind: 'decision',
+      origin: 'llm',
+      status: 'pending',
+      trust_level: 'untrusted',
+      payload: { title: VAULT },
+      confidence: 0.7,
+      model_id: 'mistral-large-latest',
+      prompt_version: 'pr-decision-v3',
+      repo: 'acme/payments',
+      pr_number: 412,
+      source_url: 'https://github.com/acme/payments/pull/412',
+      captured_at: '2026-11-07T10:00:00Z',
+      relations: { model_id: 'mistral-large-latest', prompt_version: 'proposal-relation-v1', decisions: decisions.map((hint) => ({ decision_version: 1, ...hint })) },
+    };
+    return stubFetch({
+      override: ({ method, url }) => {
+        if (method === 'GET' && url.startsWith('/v1/proposals')) return { status: 200, headers: {}, body: { proposals: [proposal] } };
+        if (method === 'POST') return { status: 201, headers: {}, body: { id: CHECK_ID, proposal_id: PROPOSAL, outcome: 'approved', decision_id: ids.useTls } };
+        return undefined;
+      },
+    });
+  }
+
+  it('links the form with the old and the new decision, labels the hint, and records nothing', async () => {
+    const stub = stubFetch();
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, VAULT);
+    const offer = within(notice).getByRole('region', { name: 'Replaces a decision in force' });
+    const link = within(offer).getByRole('link', { name: LINK });
+    expect(target(link).pathname).toBe('/supersessions/new');
+    expect(Object.fromEntries(target(link).searchParams)).toEqual({ from: ids.secretsInEnv, to: newDecision(notice) });
+    expect(within(offer).getByText('AI-generated')).toBeInTheDocument();
+    expect(within(offer).getByText('mistral-large-latest, prompt proposal-relation-v1')).toBeInTheDocument();
+    expect(within(offer).getByText(NOTE)).toBeInTheDocument();
+    expect(posts(stub).map((sent) => sent.url)).toEqual([`/v1/proposals/${PROPOSAL}/approval`]);
+  });
+
+  it('opens the form filled in, and sends the supersession only when the person does', async () => {
+    const stub = stubFetch();
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, VAULT);
+    const created = newDecision(notice);
+    await u.click(within(notice).getByRole('link', { name: LINK }));
+    expect(await screen.findByLabelText('Decision that ends')).toHaveValue(ids.secretsInEnv);
+    expect(screen.getByLabelText('Decision that replaces it')).toHaveValue(created);
+    expect(screen.getByLabelText('From')).toHaveValue('2026-11-07T12:00');
+    expect(posts(stub)).toHaveLength(1);
+
+    await u.click(screen.getByRole('button', { name: 'Record the supersession' }));
+    expect(await screen.findByText('Supersession recorded.')).toBeInTheDocument();
+    expect(JSON.parse(posts(stub)[1]?.body ?? '{}')).toEqual({ from_decision: ids.secretsInEnv, to_decision: created, effective_at: '2026-11-07T12:00:00Z' });
+  });
+
+  it('carries a start that is still to come into the time of the form', async () => {
+    stubFetch();
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, VAULT, '2099-01-01');
+    const link = within(notice).getByRole('link', { name: LINK });
+    expect(target(link).searchParams.get('at')).toBe('2099-01-01T00:00');
+    await u.click(link);
+    expect(await screen.findByLabelText('From')).toHaveValue('2099-01-01T00:00');
+  });
+
+  it('offers the same after approving a coding agent draft', async () => {
+    const replacing = agentProposals(NOW).map((proposal) => ({
+      ...proposal,
+      relations: {
+        model_id: 'mistral-large-latest',
+        prompt_version: 'proposal-relation-v1',
+        decisions: [{ decision_id: ids.publicRateLimits, decision_version: 1, title: 'Public endpoints are rate limited', relation: 'supersedes' }],
+      },
+    }));
+    const stub = stubFetch({
+      override: ({ method, url }) => (method === 'GET' && url.startsWith('/v1/agent-proposals') ? { status: 200, headers: {}, body: { agent_proposals: replacing } } : undefined),
+    });
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, RATE);
+    const link = within(notice).getByRole('link', { name: 'Record that it replaces Public endpoints are rate limited' });
+    expect(Object.fromEntries(target(link).searchParams)).toEqual({ from: ids.publicRateLimits, to: newDecision(notice) });
+    expect(within(notice).getByText('mistral-large-latest, prompt proposal-relation-v1')).toBeInTheDocument();
+    expect(posts(stub).map((sent) => sent.url)).toEqual([`/v1/agent-proposals/${AGENT}/approval`]);
+  });
+
+  it('offers nothing after approving a draft that only restates a decision', async () => {
+    stubFetch();
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, RATE);
+    expect(within(notice).queryByRole('region', { name: 'Replaces a decision in force' })).not.toBeInTheDocument();
+    expect(within(notice).queryByRole('link', { name: /^Record that it replaces/ })).not.toBeInTheDocument();
+  });
+
+  it('offers nothing for a conflict or for a relation it does not know', async () => {
+    hinted([
+      { decision_id: ids.secretsInEnv, title: OLD, relation: 'conflicts' },
+      { decision_id: ids.pinImages, title: 'Base images are pinned by digest', relation: 'replaces-all' },
+    ]);
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, VAULT);
+    expect(within(notice).queryByRole('region', { name: 'Replaces a decision in force' })).not.toBeInTheDocument();
+    expect(within(notice).queryByRole('link', { name: /^Record that it replaces/ })).not.toBeInTheDocument();
+  });
+
+  it('offers one link for each decision replaced, and shows a title as text', async () => {
+    hinted([
+      { decision_id: ids.secretsInEnv, title: '<img src=x onerror=alert(1)>Use env files', relation: 'supersedes' },
+      { decision_id: ids.pinImages, title: 'Base images are pinned by digest', relation: 'supersedes' },
+      { decision_id: ids.publicRateLimits, title: 'Public endpoints are rate limited', relation: 'duplicates' },
+    ]);
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, VAULT);
+    const links = within(notice).getAllByRole('link', { name: /^Record that it replaces/ });
+    expect(links.map((link) => link.textContent)).toEqual(['Record that it replaces <img src=x onerror=alert(1)>Use env files', 'Record that it replaces Base images are pinned by digest']);
+    expect(links.map((link) => target(link).searchParams.get('from'))).toEqual([ids.secretsInEnv, ids.pinImages]);
+    expect(notice.querySelector('img')).toBeNull();
   });
 });
 

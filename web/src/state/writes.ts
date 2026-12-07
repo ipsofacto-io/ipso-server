@@ -11,7 +11,7 @@ const FIELD_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A datetime-local value, read as UTC, in milliseconds. NaN when it is not a time. */
-function fieldMillis(value: string): number {
+export function fieldMillis(value: string): number {
   return FIELD_TIME.test(value) ? Date.parse(fieldToTime(value)) : Number.NaN;
 }
 
@@ -103,6 +103,18 @@ export function grandfatherRequest(form: SupersessionForm): GrandfatherRequest |
   if (form.terms === 'none') return null;
   const valid_from = fieldToTime(form.effectiveAt);
   return form.terms === 'baseline' ? { valid_from } : { valid_from, valid_until: fieldToTime(form.deadline) };
+}
+
+/**
+ * The supersession form filled in for a decision that was just approved (ADR-0177). The new decision starts at midnight
+ * UTC of `startsOn`, and the server refuses a supersession before the new decision is in force, so a start that is
+ * still to come travels as the time of the form.
+ */
+export function supersessionOfferPath(fromId: string, toId: string, startsOn: string, now: Date = new Date()): string {
+  const query = new URLSearchParams({ from: fromId, to: toId });
+  const start = `${startsOn}T00:00`;
+  if (fieldMillis(start) > now.getTime()) query.set('at', start);
+  return `/supersessions/new?${query}`;
 }
 
 /** The answer to a drafted check: an outcome and nothing else, never an approver (ADR-0116, ADR-0118). */
