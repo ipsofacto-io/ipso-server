@@ -74,6 +74,29 @@ describe('the open review reasons', () => {
     expect(tls.getByText('"1.2"')).toBeInTheDocument();
   });
 
+  it('shows the quote of a prompt reason as text, under the AI-generated label', async () => {
+    const prompted = {
+      id: '0194f2a0-0000-7000-8000-000000000803',
+      decision_id: ids.useTls,
+      premise_id: 'runtime-line',
+      opened_at: NOW.toISOString(),
+      kind: 'prompt',
+      url: 'https://status.example.com/eol',
+      quote: `The 22 release line reached end of life. ${MARKUP}`,
+      model_id: 'mistral-medium-latest',
+      prompt_version: 'premise-prompt-v1',
+    };
+    stubFetch({ override: ({ url }) => (url.startsWith('/v1/premise-reasons') ? { status: 200, headers: {}, body: { premise_reasons: [prompted] } } : undefined) });
+    renderApp('/premises');
+    expect(await reasons().findByText(prompted.quote)).toBeInTheDocument();
+    expect(reasons().getByText('AI-generated')).toBeInTheDocument();
+    expect(reasons().getByText('mistral-medium-latest, prompt premise-prompt-v1')).toBeInTheDocument();
+    expect(reasons().getByText(/A model read the page/)).toBeInTheDocument();
+    expect(reasons().queryByText('Pointer')).not.toBeInTheDocument();
+    expect(reasons().queryByText('Observed')).not.toBeInTheDocument();
+    expect(document.querySelector('main img')).toBeNull();
+  });
+
   it('says that no reason is open when the list is empty', async () => {
     stubFetch({ override: ({ url }) => (url.startsWith('/v1/premise-reasons') ? { status: 200, headers: {}, body: { premise_reasons: [] } } : undefined) });
     renderApp('/premises');

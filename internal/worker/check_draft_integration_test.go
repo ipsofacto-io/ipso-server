@@ -81,6 +81,12 @@ func (f *fakeLLMTransport) count() int {
 
 func (s *stack) startWithGateway(t *testing.T, tenant uuid.UUID, gw *llmgw.Gateway) (stop func()) {
 	t.Helper()
+	return s.startWithGatewayProbing(t, tenant, gw, premisecheck.Client{})
+}
+
+// startWithGatewayProbing is startWithGateway with the client that probes premises.
+func (s *stack) startWithGatewayProbing(t *testing.T, tenant uuid.UUID, gw *llmgw.Gateway, probe probeClient) (stop func()) {
+	t.Helper()
 	pool, err := pgxpool.New(t.Context(), s.database.DSN(pgtest.App))
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +101,7 @@ func (s *stack) startWithGateway(t *testing.T, tenant uuid.UUID, gw *llmgw.Gatew
 			Log:       slog.New(slog.NewTextHandler(logs, nil)),
 			Telemetry: s.telemetry,
 			Gateway:   gw,
-		}, premisecheck.Client{})
+		}, probe)
 	}()
 	var once sync.Once
 	stop = func() {

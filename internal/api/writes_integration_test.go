@@ -116,6 +116,11 @@ func idOf(t *testing.T, answer map[string]any, key string) uuid.UUID {
 	return id
 }
 
+const (
+	eolPromptPremise    = `{"id":"runtime-line","statement":"The 22 line is patched","every":7,"probe":{"kind":"prompt","url":"https://status.example.com/eol"}}`
+	brokenPromptPremise = `{"id":"runtime-line","statement":"The 22 line is patched","every":7,"probe":{"kind":"prompt","url":"https://status.example.com/eol","pointer":"/a"}}`
+)
+
 const tlsPremise = `{"id":"tls-version","statement":"TLS 1.3 is the minimum","every":7,"probe":{"url":"https://status.example.com/tls.json","pointer":"/min","equals":"1.3"}}`
 
 // approval is an approval with the decision the person wrote.
@@ -195,8 +200,11 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 	if host["host"] != "status.example.com" {
 		t.Fatalf("the host was stored as %v", host["host"])
 	}
+	// A prompt premise is approved like any other, and one with a comparison is refused (ADR-0179).
+	s.expect(http.StatusBadRequest, approverA, http.MethodPost, "/v1/agent-proposals/"+f.agentProposal.String()+"/approval",
+		approval("pin-api-versions", []uuid.UUID{f.repo}, brokenPromptPremise))
 	agentApproved := s.expect(http.StatusCreated, approverA, http.MethodPost, "/v1/agent-proposals/"+f.agentProposal.String()+"/approval",
-		approval("pin-api-versions", []uuid.UUID{f.repo}))
+		approval("pin-api-versions", []uuid.UUID{f.repo}, eolPromptPremise))
 	if agentApproved["decision_id"] == nil {
 		t.Fatalf("the agent proposal wrote no decision: %v", agentApproved)
 	}

@@ -37,7 +37,7 @@ type (
 	recordFunc      func(ctx context.Context, db *sql.DB, tenant uuid.UUID, ev registry.Evaluation) (bool, error)
 )
 
-// prober is premisecheck.Client. Tests replace it.
+// prober is premisecheck.Client for a JSON probe. Tests replace it.
 type prober interface {
 	Check(ctx context.Context, spec premisecheck.Spec) premisecheck.Result
 }
@@ -95,7 +95,8 @@ func (w *premiseProbe) Work(ctx context.Context, job *river.Job[PremiseProbeArgs
 	if err != nil {
 		return reduce("read a premise", err)
 	}
-	if !due {
+	// A prompt premise belongs to premise_prompt, and has no comparison this job could make.
+	if !due || premise.Kind == registry.PremisePrompt {
 		w.log.InfoContext(ctx, "premise probe skipped", "job", job.ID, "tenant", w.tenant, "decision", ref.Decision, "outcome", "not due")
 		return nil
 	}

@@ -112,11 +112,18 @@ func newPremiseSite(t *testing.T) *premiseSite {
 		site.mu.Lock()
 		site.seen = append(site.seen, seenRequest{path: r.URL.Path, header: r.Header.Clone()})
 		site.mu.Unlock()
-		if r.URL.Path == "/moved" {
+		switch r.URL.Path {
+		case "/moved":
 			http.Redirect(w, r, "/platform.json", http.StatusFound)
-			return
+		case "/eol":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(eolPage))
+		case "/injected":
+			w.Header().Set("Content-Type", "text/html")
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(injectedPage))
+		default:
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(`{"major":16}`))
 		}
-		_, _ = w.Write([]byte(`{"major":16}`))
 	}))
 	site.srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}}, MinVersion: tls.VersionTLS12}
 	site.srv.StartTLS()

@@ -181,8 +181,9 @@ func (s Store) PendingPremises(ctx context.Context, connector string) (string, [
 	var lines []PremiseNotice
 	err := tenantTx(ctx, s.db, s.tenant, true, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT r.id, r.decision_id, r.premise_id
+			SELECT r.id, r.decision_id, r.premise_id, coalesce(e.model_id, ''), coalesce(e.prompt_version, '')
 			FROM registry.premise_reason AS r
+			JOIN registry.premise_evaluation AS e ON e.tenant_id = r.tenant_id AND e.id = r.evaluation_id
 			WHERE r.tenant_id = $1
 			  AND NOT EXISTS (
 			    SELECT 1 FROM registry.premise_clearance AS c
@@ -199,7 +200,7 @@ func (s Store) PendingPremises(ctx context.Context, connector string) (string, [
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var line PremiseNotice
-			if err := rows.Scan(&line.ID, &line.Decision, &line.Premise); err != nil {
+			if err := rows.Scan(&line.ID, &line.Decision, &line.Premise, &line.Model, &line.PromptVersion); err != nil {
 				return err
 			}
 			lines = append(lines, line)

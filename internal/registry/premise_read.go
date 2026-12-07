@@ -11,18 +11,24 @@ import (
 )
 
 // PremiseReason is an open review reason, read with the fail that opened it (ADR-0053, ADR-0117). Open means
-// no clearance row names it. Expected and Observed are what the evaluation stored, each at most 1024 bytes,
-// and Observed is a value taken from a public URL, so it is untrusted. The body of the response and its digest
-// are not here: the first is never stored, and the second means nothing to a person.
+// no clearance row names it. For a JSON probe, Expected and Observed are what the evaluation stored, each at most
+// 1024 bytes, and Observed is a value taken from a public URL, so it is untrusted. For a prompt probe, Quote is the
+// text of the public document the answer rests on, so it is untrusted too, and Model and PromptVersion name what
+// gave the answer (ADR-0179). The body of the response and its digest are not here: the first is never stored, and
+// the second means nothing to a person.
 type PremiseReason struct {
-	ID         uuid.UUID
-	DecisionID uuid.UUID
-	PremiseID  string
-	OpenedAt   time.Time
-	URL        string
-	Pointer    string
-	Expected   json.RawMessage
-	Observed   json.RawMessage
+	ID            uuid.UUID
+	DecisionID    uuid.UUID
+	PremiseID     string
+	OpenedAt      time.Time
+	Kind          string
+	URL           string
+	Pointer       string
+	Expected      json.RawMessage
+	Observed      json.RawMessage
+	Quote         string
+	Model         string
+	PromptVersion string
 }
 
 // PremiseHost is the latest row of the allowlist for one host. Allowed false means the host was withdrawn.
@@ -37,7 +43,8 @@ const (
 	// valid period of the decision: the clearance route is the only thing that closes a reason (ADR-0117). The
 	// evaluation is read in the same statement, so the reason and the fail it names cannot disagree.
 	openReasonsPage = `
-SELECT r.id, r.decision_id, r.premise_id, lower(r.sys_period), e.url, e.pointer, e.expected::text, e.observed::text
+SELECT r.id, r.decision_id, r.premise_id, lower(r.sys_period), e.kind, e.url, e.pointer, e.expected::text,
+       e.observed::text, e.quote, e.model_id, e.prompt_version
 FROM registry.premise_reason r
 JOIN registry.premise_evaluation e
   ON e.tenant_id = r.tenant_id AND e.id = r.evaluation_id
@@ -82,12 +89,18 @@ func OpenPremiseReasons(ctx context.Context, db *sql.DB, tenant uuid.UUID, page 
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var r PremiseReason
-			var expected, observed string
-			if err := rows.Scan(&r.ID, &r.DecisionID, &r.PremiseID, &r.OpenedAt, &r.URL, &r.Pointer, &expected, &observed); err != nil {
+			var pointer, expected, observed, quote, model, prompt sql.NullString
+			if err := rows.Scan(&r.ID, &r.DecisionID, &r.PremiseID, &r.OpenedAt, &r.Kind, &r.URL, &pointer, &expected,
+				&observed, &quote, &model, &prompt); err != nil {
 				return fmt.Errorf("read premise reasons: %w", err)
 			}
-			// A reason names a fail, and the table stores the expected and the observed value of every fail.
-			r.Expected, r.Observed = json.RawMessage(expected), json.RawMessage(observed)
+			// A reason names a fail. The table stores the values of every JSON fail and the quote of every
+			// prompt fail.
+			if r.Kind == PremiseJSON {
+				r.Pointer = pointer.String
+				r.Expected, r.Observed = json.RawMessage(expected.String), json.RawMessage(observed.String)
+			}
+			r.Quote, r.Model, r.PromptVersion = quote.String, model.String, prompt.String
 			reasons = append(reasons, r)
 		}
 		return rows.Err()

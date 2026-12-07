@@ -3393,7 +3393,8 @@ components:
     PremiseReason:
       type: object
       additionalProperties: false
-      required: [id, decision_id, premise_id, opened_at, url, pointer, expected, observed]
+      description: An open review reason. A `json` probe carries `pointer`, `expected` and `observed`. A `prompt` probe carries `quote`, `model_id` and `prompt_version`.
+      required: [id, decision_id, premise_id, opened_at, kind, url]
       properties:
         id:
           type: string
@@ -3407,6 +3408,10 @@ components:
           type: string
           format: date-time
           description: When the reason was opened.
+        kind:
+          type: string
+          enum: [json, prompt]
+          description: Whether the probe compared one value of a JSON document or asked a model about a document of prose.
         url:
           type: string
           description: The URL the probe fetched.
@@ -3419,6 +3424,15 @@ components:
         observed:
           type: [string, number, boolean, object, array, 'null']
           description: What the probe read, as stored, at most 1024 bytes. It comes from a public URL and is untrusted.
+        quote:
+          type: string
+          description: The passage of the document the answer rests on, found in it word for word, at most 512 bytes. It comes from a public URL and is untrusted.
+        model_id:
+          type: string
+          description: The model that gave the answer. The reason is AI-generated.
+        prompt_version:
+          type: string
+          description: The version of the prompt that was used.
     PremiseReasonPage:
       type: object
       additionalProperties: false

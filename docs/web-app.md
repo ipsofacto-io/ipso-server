@@ -11,7 +11,7 @@ The web app is the browser view of the control plane: the registry, the review q
 | `/scopes` | The scope tree. |
 | `/inbox` | The three review queues: decisions a model found in pull requests, decisions your coding agents proposed, and checks drafted for a decision. A draft of the first two has Approve and Reject, and so has a drafted check, which records the answer only. After approving a draft that a model said replaces a decision in force, the notice links to the supersession form, filled in. |
 | `/waivers` | The waivers in force, in words: "Expires in 3 days". |
-| `/premises` | The open review reasons of the premises, each with the fail that opened it (the URL, the pointer, the expected and the observed value, shown as text), and the hosts a premise probe may dial. A reason has Clear, and a host has Withdraw or Allow again, with a field to allow a host. |
+| `/premises` | The open review reasons of the premises, each with the fail that opened it, shown as text (the URL, then the pointer and the expected and observed values of a JSON probe, or the quote of a prompt probe with its AI-generated model label), and the hosts a premise probe may dial. A reason has Clear, and a host has Withdraw or Allow again, with a field to allow a host. |
 | `/waivers/new` | The form to record a waiver. `?decision=` names the decision. |
 | `/supersessions/new` | The form to record a supersession and the grandfather terms of the new decision. `?from=` names the decision that ends, `?to=` the one that replaces it, and `?at=` a time still to come that it starts from. |
 | `/baselines/new` | The form to record the baseline of one repository for a decision that has grandfather terms, from the file that `ipso baseline export` writes. `?decision=` names the decision. |

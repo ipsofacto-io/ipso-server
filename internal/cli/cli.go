@@ -262,8 +262,9 @@ tenant with no row, or when it holds the migration credential.
 application role. It reads ` + databaseEnv + ` and ` + tenantEnv + `, serves no request, and runs the waiver notice
 sweep and the premise sweep every hour. When ` + gatewayConfigEnv + ` names the configuration file of the LLM
 gateway, it also sweeps decisions in force with no deterministic check every hour and drafts check proposals
-through the gateway: each route reads its key from the IPSO_LLM_ variable it names, and the worker stops at
-start when the file or a key is wrong. Without it no check drafting job runs and no model is called. It
+through the gateway, and it probes the premises of kind prompt: each route reads its key from the IPSO_LLM_
+variable it names, and the worker stops at start when the file or a key is wrong. Without it no check drafting
+job or prompt probe runs and no model is called. It
 refuses to start as a role that can bypass row-level security, for a tenant with no
 row, before the schema is migrated, or when it holds the migration credential. After those gates it writes
 a heartbeat file, ` + probeFileEnv + ` or the default path, for the chart's probe. The role all is not built

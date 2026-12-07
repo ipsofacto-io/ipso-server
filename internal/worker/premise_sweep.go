@@ -28,10 +28,13 @@ const (
 )
 
 // dueFunc is registry.DuePremises. Tests replace it.
-type dueFunc func(ctx context.Context, db *sql.DB, tenant uuid.UUID) ([]registry.PremiseRef, int, error)
+type dueFunc func(ctx context.Context, db *sql.DB, tenant uuid.UUID) ([]registry.DueRef, int, error)
 
 // insertProbesFunc queues the probe jobs and returns how many were new. Tests replace it.
 type insertProbesFunc func(ctx context.Context, jobs []PremiseProbeArgs) (int, error)
+
+// insertPromptsFunc is insertProbesFunc for the prompt probes. Tests replace it.
+type insertPromptsFunc func(ctx context.Context, jobs []PremisePromptArgs) (int, error)
 
 // PremiseSweepArgs is what the job carries: the tenant id and nothing else (ADR-0096).
 type PremiseSweepArgs struct {
@@ -69,6 +72,8 @@ type premiseSweep struct {
 	log    *slog.Logger
 	due    dueFunc
 	insert insertProbesFunc
+	// insertPrompts is nil when the process has no gateway, and then no prompt premise is queued.
+	insertPrompts insertPromptsFunc
 }
 
 func (*premiseSweep) Timeout(*river.Job[PremiseSweepArgs]) time.Duration {
@@ -87,20 +92,41 @@ func (w *premiseSweep) Work(ctx context.Context, job *river.Job[PremiseSweepArgs
 	if err != nil {
 		return reduce("read due premises", err)
 	}
-	jobs := make([]PremiseProbeArgs, len(refs))
-	for i, ref := range refs {
-		jobs[i] = PremiseProbeArgs{Tenant: w.tenant, Decision: ref.Decision, Premise: ref.ID}
+	var (
+		jobs          []PremiseProbeArgs
+		prompts       []PremisePromptArgs
+		promptSkipped int
+	)
+	for _, due := range refs {
+		switch {
+		case !due.Prompt:
+			jobs = append(jobs, PremiseProbeArgs{Tenant: w.tenant, Decision: due.Ref.Decision, Premise: due.Ref.ID})
+		// A prompt probe needs a model, and the text of a sensitive decision is never sent to one (ADR-0179).
+		case w.insertPrompts == nil || due.Sensitive:
+			promptSkipped++
+		default:
+			prompts = append(prompts, PremisePromptArgs{Tenant: w.tenant, Decision: due.Ref.Decision, Premise: due.Ref.ID})
+		}
 	}
 	queued, err := w.insert(ctx, jobs)
 	if err != nil {
 		return reduce("queue premise probes", err)
 	}
+	if len(prompts) > 0 {
+		more, err := w.insertPrompts(ctx, prompts)
+		if err != nil {
+			return reduce("queue premise prompts", err)
+		}
+		queued += more
+	}
 	level := slog.LevelInfo
-	if skipped > 0 {
-		// A premise the table cannot store is never probed, and this line is the only sign of it.
+	if skipped > 0 || promptSkipped > 0 {
+		// A premise the table cannot store, or a prompt premise this process does not send, is never probed, and
+		// this line is the only sign of it.
 		level = slog.LevelWarn
 	}
-	w.log.Log(ctx, level, "premise sweep", "job", job.ID, "tenant", w.tenant, "due", len(refs), "queued", queued, "skipped", skipped)
+	w.log.Log(ctx, level, "premise sweep", "job", job.ID, "tenant", w.tenant, "due", len(refs), "queued", queued,
+		"skipped", skipped, "prompt_skipped", promptSkipped)
 	return nil
 }
 

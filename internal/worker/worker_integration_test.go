@@ -147,7 +147,7 @@ func (s *stack) start(t *testing.T, tenant uuid.UUID) (stop func()) {
 }
 
 // startProbing is start with the client that probes premises, so a test can reach a server of its own.
-func (s *stack) startProbing(t *testing.T, tenant uuid.UUID, probe prober) (stop func()) {
+func (s *stack) startProbing(t *testing.T, tenant uuid.UUID, probe probeClient) (stop func()) {
 	t.Helper()
 	pool, err := pgxpool.New(t.Context(), s.database.DSN(pgtest.App))
 	if err != nil {

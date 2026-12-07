@@ -1324,6 +1324,7 @@ export interface components {
             host: string;
             allowed: boolean;
         };
+        /** @description An open review reason. A `json` probe carries `pointer`, `expected` and `observed`. A `prompt` probe carries `quote`, `model_id` and `prompt_version`. */
         PremiseReason: {
             /** Format: uuid */
             id: string;
@@ -1335,14 +1336,25 @@ export interface components {
              * @description When the reason was opened.
              */
             opened_at: string;
+            /**
+             * @description Whether the probe compared one value of a JSON document or asked a model about a document of prose.
+             * @enum {string}
+             */
+            kind: "json" | "prompt";
             /** @description The URL the probe fetched. */
             url: string;
             /** @description The JSON Pointer read from the response. */
-            pointer: string;
+            pointer?: string;
             /** @description What the premise expects, as stored. At most 1024 bytes. */
-            expected: string | number | boolean | Record<string, never> | unknown[] | null;
+            expected?: string | number | boolean | Record<string, never> | unknown[] | null;
             /** @description What the probe read, as stored, at most 1024 bytes. It comes from a public URL and is untrusted. */
-            observed: string | number | boolean | Record<string, never> | unknown[] | null;
+            observed?: string | number | boolean | Record<string, never> | unknown[] | null;
+            /** @description The passage of the document the answer rests on, found in it word for word, at most 512 bytes. It comes from a public URL and is untrusted. */
+            quote?: string;
+            /** @description The model that gave the answer. The reason is AI-generated. */
+            model_id?: string;
+            /** @description The version of the prompt that was used. */
+            prompt_version?: string;
         };
         PremiseReasonPage: {
             premise_reasons: components["schemas"]["PremiseReason"][];

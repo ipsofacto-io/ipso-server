@@ -1,6 +1,6 @@
 // Package worker runs the job runtime of ADR-0096 for one tenant: River on the registry's PostgreSQL,
 // started only after the gates of the api role (ADR-0097). The jobs built so far are the hourly waiver
-// notice sweep, the premise sweep with its probes, the sweep of the exports a tenant admin asks for
+// notice sweep, the premise sweep with its probes (prompt probes only with a gateway, ADR-0179), the sweep of the exports a tenant admin asks for
 // with the job that builds each one (ADR-0111), the hourly chat digest (ADR-0138), and the hourly check
 // drafting sweep with per-decision drafting jobs when the LLM gateway is configured (ADR-0176).
 package worker
@@ -53,8 +53,8 @@ type Config struct {
 	// HeartbeatPath is the file the chart's probe reads (ADR-0140). Empty skips the file, which is how
 	// the tests run. The command sets it, and the first write happens after the start gates pass.
 	HeartbeatPath string
-	// Gateway runs LLM calls for automatic check drafting (ADR-0176) under the tenant's monthly budget
-	// and region routes. Nil leaves check drafting disabled.
+	// Gateway runs LLM calls for automatic check drafting (ADR-0176) and prompt premise probes (ADR-0179) under
+	// the tenant's monthly budget and region routes. Nil leaves both disabled.
 	Gateway *llmgw.Gateway
 }
 
@@ -65,9 +65,15 @@ func Run(ctx context.Context, cfg Config) error {
 	return run(ctx, cfg, premisecheck.Client{})
 }
 
+// probeClient is premisecheck.Client: the GET and comparison of a JSON probe, and the GET of a prompt probe.
+type probeClient interface {
+	prober
+	documentFetcher
+}
+
 // run is Run with the client that probes premises, which the integration tests replace with one that
 // reaches a test server.
-func run(ctx context.Context, cfg Config, probe prober) error {
+func run(ctx context.Context, cfg Config, probe probeClient) error {
 	if err := cfg.validate(); err != nil {
 		return err
 	}
@@ -140,10 +146,11 @@ func (c Config) validate() error {
 // newClient builds the River client: one queue and one worker for each job kind, the periodic jobs, and
 // no reindexer. The reindexer needs the table owner or MAINTAIN, and the application role has neither, so
 // reindexing river_job is operations work (ADR-0097).
-func newClient(cfg Config, db *sql.DB, notify notifyFunc, probe prober) (*river.Client[pgx.Tx], error) {
+func newClient(cfg Config, db *sql.DB, notify notifyFunc, probe probeClient) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &waiverNotices{db: db, tenant: cfg.Tenant, log: cfg.Log, notify: notify})
-	river.AddWorker(workers, &premiseSweep{db: db, tenant: cfg.Tenant, log: cfg.Log, due: registry.DuePremises, insert: insertProbes})
+	sweep := &premiseSweep{db: db, tenant: cfg.Tenant, log: cfg.Log, due: registry.DuePremises, insert: insertProbes}
+	river.AddWorker(workers, sweep)
 	river.AddWorker(workers, &premiseProbe{
 		db: db, tenant: cfg.Tenant, log: cfg.Log,
 		due: registry.DuePremise, allowed: registry.HostAllowed, probe: probe, record: registry.RecordEvaluation,
@@ -182,6 +189,15 @@ func newClient(cfg Config, db *sql.DB, notify notifyFunc, probe prober) (*river.
 				return proposals.DraftForDecision(ctx, db, gw.For(tenant), gw.ForSchema(tenant), tenant, decisionID, version, onOutcome)
 			},
 		})
+		sweep.insertPrompts = insertPremisePrompts
+		river.AddWorker(workers, &premisePrompt{
+			db: db, tenant: cfg.Tenant, log: cfg.Log,
+			due: registry.DuePremise, allowed: registry.HostAllowed, fetch: probe, record: registry.RecordEvaluation,
+			judge: func(ctx context.Context, tenant uuid.UUID, statement string, doc proposals.PremiseDocument) (proposals.PremiseVerdict, error) {
+				return proposals.JudgePremise(ctx, gw.ForSchema(tenant), statement, doc)
+			},
+		})
+		queues[premisePromptQueue] = river.QueueConfig{MaxWorkers: premisePromptWorkers}
 		queues[checkDraftSweepQueue] = river.QueueConfig{MaxWorkers: 1}
 		queues[checkDraftQueue] = river.QueueConfig{MaxWorkers: checkDraftWorkers}
 		periodic = append(periodic, checkDraftSweepPeriodic(cfg.Tenant))

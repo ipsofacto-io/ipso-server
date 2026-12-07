@@ -119,6 +119,18 @@ func TestEvals(t *testing.T) {
 	for name, metric := range advised {
 		metrics[name] = metric
 	}
+	premiseCases, err := LoadPremiseCases("testdata/premise-documents.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	judged, err := PremiseSuite(t, t.Context(), cassette.CompleteSchema, premiseCases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("premise scores:\n%s", Table(judged))
+	for name, metric := range judged {
+		metrics[name] = metric
+	}
 	t.Logf("scores:\n%s", Table(metrics))
 
 	scores := metrics.Scores()

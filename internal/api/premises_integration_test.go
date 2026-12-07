@@ -130,7 +130,7 @@ func TestThePremiseReadsShowTheOpenReasonsAndTheLatestRowOfEachHost(t *testing.T
 	if got, want := idsOf(reasons), descending(seed.open...); !slices.Equal(got, want) {
 		t.Fatalf("the reasons are %v, want the two open ones %v", got, want)
 	}
-	want := []string{"decision_id", "expected", "id", "observed", "opened_at", "pointer", "premise_id", "url"}
+	want := []string{"decision_id", "expected", "id", "kind", "observed", "opened_at", "pointer", "premise_id", "url"}
 	byPremise := map[string]map[string]any{}
 	for _, raw := range reasons {
 		reason := raw.(map[string]any)
@@ -274,5 +274,37 @@ func TestAnAgentReadsThePremisesAndItsCallsAreLogged(t *testing.T) {
 		if got.Principal != f.callers[agentA].Principal || got.Responsible != f.callers[personA].Principal || got.Subject != subject {
 			t.Errorf("%s: %+v", action, got)
 		}
+	}
+}
+
+// A reason of a prompt probe matches the document too, and holds the quote, the model and the prompt in place of a
+// comparison (ADR-0179).
+func TestAPromptReasonShowsItsQuoteModelAndPromptAndNoComparison(t *testing.T) {
+	f := newFixture(t)
+	c := newContract(t)
+	f.seedPremises(t)
+	opened, err := registry.RecordEvaluation(t.Context(), f.db, tenantA, registry.Evaluation{
+		Ref: registry.PremiseRef{Decision: premiseDecisionA, ID: "hsts-enabled"}, Kind: registry.PremisePrompt, Result: "fail",
+		URL: "https://status.example.com/hsts", BodySHA256: bytes.Repeat([]byte{0xcd}, 32),
+		Quote: "HSTS is no longer sent.", Model: "model-1", PromptVersion: "premise-prompt-v1",
+	})
+	if err != nil || !opened {
+		t.Fatalf("open a prompt reason: %v, %v", opened, err)
+	}
+	w := c.exchange(t, f.handler(t, Limits{Rate: 1000, Burst: 1000}), http.MethodGet, "/v1/premise-reasons?limit=1", f.token(t, personA), "", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	reasons := list(answerOf(t, w), "premise_reasons")
+	if len(reasons) != 1 {
+		t.Fatalf("reasons = %v", reasons)
+	}
+	got := reasons[0].(map[string]any)
+	want := []string{"decision_id", "id", "kind", "model_id", "opened_at", "premise_id", "prompt_version", "quote", "url"}
+	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
+		t.Fatalf("the reason has the keys %v, want %v", keys, want)
+	}
+	if got["kind"] != "prompt" || got["quote"] != "HSTS is no longer sent." || got["model_id"] != "model-1" {
+		t.Errorf("reason = %v", got)
 	}
 }

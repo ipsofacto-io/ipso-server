@@ -119,6 +119,31 @@ func TestADigestNamesTheDecisionAndASecondRunSendsNothingNew(t *testing.T) {
 		t.Fatalf("second premise run = %q %v %v", text, ids, err)
 	}
 
+	// A reason of a prompt probe, opened after the first is cleared, says that a model gave it and holds no quote.
+	if _, err := pgtest.Exec(t.Context(), app, tenant.String(), `
+		INSERT INTO registry.premise_clearance (tenant_id, reason_id, kind) VALUES ($1::uuid, $2::uuid, 'human')`, tenant, reason); err != nil {
+		t.Fatal(err)
+	}
+	var prompted uuid.UUID
+	if err := pgtest.Scan(t.Context(), app, tenant.String(), `
+		INSERT INTO registry.premise_evaluation
+			(tenant_id, decision_id, premise_id, result, url, body_sha256, kind, quote, model_id, prompt_version)
+		VALUES ($1::uuid, $2::uuid, 'tls-version', 'fail', 'https://secret.example/notice', sha256('page'), 'prompt',
+		        'QUOTE-MARKER', 'model-1', 'premise-prompt-v4')
+		RETURNING id`, []any{tenant, pgtest.DecisionKeep}, &prompted); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pgtest.Exec(t.Context(), app, tenant.String(), `
+		INSERT INTO registry.premise_reason (tenant_id, decision_id, premise_id, evaluation_id)
+		VALUES ($1::uuid, $2::uuid, 'tls-version', $3::uuid)`, tenant, pgtest.DecisionKeep, prompted); err != nil {
+		t.Fatal(err)
+	}
+	text, ids, err = store.PendingPremises(t.Context(), Teams)
+	if err != nil || len(ids) != 1 || !strings.Contains(text, "premise tls-version (AI-generated: model-1, prompt premise-prompt-v4)") ||
+		strings.Contains(text, "QUOTE-MARKER") || strings.Contains(text, "http") {
+		t.Fatalf("prompt premise run = %q %v %v", text, ids, err)
+	}
+
 	if _, err := pgtest.Exec(t.Context(), app, tenant.String(), `
 		INSERT INTO integrations.chat_destination (tenant_id, connector, url_sealed)
 		VALUES ($1::uuid, 'teams', decode(repeat('cd', 29), 'hex'))`, tenant); err != nil {

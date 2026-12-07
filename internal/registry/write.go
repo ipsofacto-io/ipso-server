@@ -504,7 +504,7 @@ func InsertDecision(ctx context.Context, tx *sql.Tx, tenant uuid.UUID, in NewDec
 		return uuid.Nil, fmt.Errorf("check the premises: %w", err)
 	}
 	if unrecordable > 0 {
-		return uuid.Nil, invalid("a premise cannot be probed: check its id, interval, url, pointer and comparison")
+		return uuid.Nil, invalid("a premise cannot be probed: check its id, interval and url, then its pointer and comparison, or its kind and statement")
 	}
 	return id, nil
 }
@@ -521,7 +521,7 @@ func UniqueIDs(ids []uuid.UUID) []uuid.UUID {
 // since the version it checks may not be in force yet.
 const unrecordablePremises = `
 WITH items AS (
-    SELECT d.tenant_id, d.decision_id, p.item
+    SELECT d.tenant_id, d.decision_id, p.item,` + premiseSensitive + `
     FROM registry.decision_version d
     CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(d.body -> 'premises') = 'array' THEN d.body -> 'premises' ELSE '[]'::jsonb END

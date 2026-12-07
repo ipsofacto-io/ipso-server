@@ -103,6 +103,12 @@ func SeedEveryTable(t testing.TB, app *sql.DB, tenant string) {
 		INSERT INTO registry.premise_reason (tenant_id, decision_id, premise_id, evaluation_id)
 		VALUES ($1::uuid, $2::uuid, 'tls-version', $3::uuid)
 		RETURNING id`, []any{tenant, DecisionKeep, evaluation}, &reason)
+	// A prompt evaluation, so every column of the table has a row that sets it.
+	mustExec(`
+		INSERT INTO registry.premise_evaluation
+			(tenant_id, decision_id, premise_id, result, url, body_sha256, kind, quote, model_id, prompt_version)
+		VALUES ($1::uuid, $2::uuid, 'tls-version', 'pass', 'https://example.com/notice', sha256('notice'), 'prompt',
+		        'TLS 1.3 is the minimum.', 'm', 'p')`, tenant, DecisionKeep)
 	mustExec(`
 		INSERT INTO registry.premise_clearance (tenant_id, reason_id, kind)
 		VALUES ($1::uuid, $2::uuid, 'human')`, tenant, reason)

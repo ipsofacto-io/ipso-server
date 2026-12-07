@@ -263,15 +263,21 @@ func listOf(w http.ResponseWriter, r *http.Request) (uuid.UUID, registry.Page, b
 	return tenant, page, true
 }
 
+// premiseReasonJSON holds pointer, expected and observed for a JSON probe, whose pointer may be empty, and quote,
+// model_id and prompt_version for a prompt probe (ADR-0179).
 type premiseReasonJSON struct {
-	ID         uuid.UUID       `json:"id"`
-	DecisionID uuid.UUID       `json:"decision_id"`
-	PremiseID  string          `json:"premise_id"`
-	OpenedAt   time.Time       `json:"opened_at"`
-	URL        string          `json:"url"`
-	Pointer    string          `json:"pointer"`
-	Expected   json.RawMessage `json:"expected"`
-	Observed   json.RawMessage `json:"observed"`
+	ID            uuid.UUID       `json:"id"`
+	DecisionID    uuid.UUID       `json:"decision_id"`
+	PremiseID     string          `json:"premise_id"`
+	OpenedAt      time.Time       `json:"opened_at"`
+	Kind          string          `json:"kind"`
+	URL           string          `json:"url"`
+	Pointer       *string         `json:"pointer,omitempty"`
+	Expected      json.RawMessage `json:"expected,omitempty"`
+	Observed      json.RawMessage `json:"observed,omitempty"`
+	Quote         string          `json:"quote,omitempty"`
+	ModelID       string          `json:"model_id,omitempty"`
+	PromptVersion string          `json:"prompt_version,omitempty"`
 }
 
 // premiseReasons lists the review reasons no clearance has closed, with the fail that opened each (ADR-0117).
@@ -289,10 +295,15 @@ func (h *registryRoutes) premiseReasons(w http.ResponseWriter, r *http.Request) 
 	}
 	out := make([]premiseReasonJSON, 0, len(reasons))
 	for _, reason := range reasons {
-		out = append(out, premiseReasonJSON{
+		item := premiseReasonJSON{
 			ID: reason.ID, DecisionID: reason.DecisionID, PremiseID: reason.PremiseID, OpenedAt: reason.OpenedAt,
-			URL: reason.URL, Pointer: reason.Pointer, Expected: reason.Expected, Observed: reason.Observed,
-		})
+			Kind: reason.Kind, URL: reason.URL, Expected: reason.Expected, Observed: reason.Observed,
+			Quote: reason.Quote, ModelID: reason.Model, PromptVersion: reason.PromptVersion,
+		}
+		if reason.Kind == registry.PremiseJSON {
+			item.Pointer = &reason.Pointer
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"premise_reasons": out})
 }
