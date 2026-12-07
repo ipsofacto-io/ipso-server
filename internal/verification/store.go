@@ -130,25 +130,27 @@ func Store(ctx context.Context, db *sql.DB, tenant uuid.UUID, run Run, up Upload
 // server writes the verdict of such a check, in a table of its own, so an upload has no source for one
 // (ADR-0174, ADR-0178). The checks are those of the version in force when the upload is stored, never ones the
 // report states. A verdict names the decision whose body holds its EDR id, or its slug when the body holds no
-// id, which covers every way a reader matches a stored verdict to a decision. The three slices run in step.
+// id. The three slices run in step.
 func refuseAdvisoryChecks(ctx context.Context, tx *sql.Tx, decisions, slugs []string, indexes []int32) error {
 	var advisory bool
-	// The decisions that have an advisory check are few, so they are found once and the verdicts joined to them.
+	// Each of the two joins is on equalities alone, so that it can be hashed. One join with an OR over the two
+	// ways of naming a decision compares every verdict with every advisory check, which takes minutes when
+	// both run into the thousands.
 	if err := tx.QueryRowContext(ctx, `
-		WITH advisory AS MATERIALIZED (
-		  SELECT d.body FROM registry.decision_version d
+		WITH advisory AS (
+		  SELECT coalesce(d.body->>'id', '') AS id, d.body->>'slug' AS slug, (c.ord - 1)::int4 AS check_index
+		  FROM registry.decision_version d
+		  CROSS JOIN LATERAL jsonb_array_elements(d.body->'checks') WITH ORDINALITY AS c(item, ord)
 		  WHERE d.tenant_id = ipso.current_tenant()
 		    AND d.valid_period @> now()
 		    AND d.body @> '{"checks": [{"engine": "llm-advisory"}]}'
+		    AND c.item->>'engine' = 'llm-advisory'
+		), named AS (
+		  SELECT * FROM unnest($1::text[], $2::text[], $3::int4[]) AS t(decision_id, slug, check_index)
 		)
-		SELECT EXISTS (
-		  SELECT 1
-		  FROM advisory a
-		  JOIN unnest($1::text[], $2::text[], $3::int4[]) AS t(decision_id, slug, check_index)
-		    ON (a.body->>'id' = t.decision_id
-		        OR (coalesce(a.body->>'id', '') = '' AND a.body->>'slug' = t.slug))
-		   AND a.body->'checks'->t.check_index->>'engine' = 'llm-advisory'
-		)`, decisions, slugs, indexes).Scan(&advisory); err != nil {
+		SELECT EXISTS (SELECT 1 FROM named n JOIN advisory a ON a.id = n.decision_id AND a.check_index = n.check_index)
+		    OR EXISTS (SELECT 1 FROM named n JOIN advisory a ON a.id = '' AND a.slug = n.slug AND a.check_index = n.check_index)`,
+		decisions, slugs, indexes).Scan(&advisory); err != nil {
 		return reduce("store: read the advisory checks", err)
 	}
 	if advisory {

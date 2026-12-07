@@ -3,8 +3,10 @@
 package verification
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -58,6 +60,12 @@ func TestAnUploadForAnAdvisoryCheckIsRefusedWhole(t *testing.T) {
 		"a decision with no id, named by slug": {func(w *world, d uuid.UUID) {
 			w.versionOf(t, tenantA, d, 1, slugged, mixedChecks, always)
 		}, []int{1}, true},
+		"a decision with an empty id": {func(w *world, d uuid.UUID) {
+			w.versionOf(t, tenantA, d, 1, `{"id":"","slug":"use-tls"}`, mixedChecks, always)
+		}, []int{1}, true},
+		"a decision with a null id": {func(w *world, d uuid.UUID) {
+			w.versionOf(t, tenantA, d, 1, `{"id":null,"slug":"use-tls"}`, mixedChecks, always)
+		}, []int{1}, true},
 		"advisory since the version in force": {func(w *world, d uuid.UUID) {
 			w.versionOf(t, tenantA, d, 1, withID, plainChecks, past)
 			w.versionOf(t, tenantA, d, 2, withID, mixedChecks, current)
@@ -101,6 +109,34 @@ func TestAnUploadForAnAdvisoryCheckIsRefusedWhole(t *testing.T) {
 				t.Errorf("%d verdicts, want %d", n, verdicts)
 			}
 		})
+	}
+}
+
+// The rule runs inside the request, so it has to stay fast when a tenant has many advisory decisions and a
+// report is at the cap. The bound is the default time of a request, far above what the query takes.
+func TestTheAdvisoryRuleStaysFastForALargeReportAndRegistry(t *testing.T) {
+	w := newWorld(t)
+	if _, err := pgtest.Exec(t.Context(), w.app, tenantA.String(), `
+		INSERT INTO registry.decision_version (decision_id, version, tenant_id, body, scope_refs, valid_period)
+		SELECT gen_random_uuid(), 1, $1,
+		       jsonb_build_object('id', 'other-' || n, 'slug', 'other-' || n, 'checks', $3::jsonb,
+		                          'statement', (SELECT string_agg(md5(n::text || i::text), '') FROM generate_series(1, 128) AS i)),
+		       ARRAY[$2::uuid], '[2000-01-01,)'::tstzrange
+		FROM generate_series(1, 3000) AS n`,
+		tenantA, w.scope[tenantA], mixedChecks); err != nil {
+		t.Fatalf("record the decisions: %v", err)
+	}
+	indexes := make([]int, MaxVerdicts)
+	for i := range indexes {
+		indexes[i] = i
+	}
+	up := reportAt(t, idOne, "use-tls", indexes...)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	stored, err := Store(ctx, w.app, tenantA, run("acme/api", 1, 1), up)
+	if err != nil || stored.Verdicts != MaxVerdicts {
+		t.Fatalf("Store = %+v, %v", stored, err)
 	}
 }
 
