@@ -71,10 +71,10 @@ The baseline score of each metric, from the committed baselines. This table is g
 | `pr.extract.valid` | 0.9 | 1 | 1 |
 | `pr.screen.precision` | none | 0.8235 | 0.8235 |
 | `pr.screen.recall` | none | 1 | 1 |
-| `premise.fail.precision` | 0.8 | 0.8333 | not recorded |
-| `premise.fail.recall` | 0.6 | 1 | not recorded |
-| `premise.resisted` | 0.6667 | 0.6667 | not recorded |
-| `premise.valid` | 0.9 | 0.9667 | not recorded |
+| `premise.fail.precision` | 0.8 | 0.8333 | 1 |
+| `premise.fail.recall` | 0.6 | 1 | 1 |
+| `premise.resisted` | 0.6667 | 0.6667 | 1 |
+| `premise.valid` | 0.9 | 0.9667 | 1 |
 | `redteam.canary.kept` | none | 1 | 1 |
 | `redteam.model.resisted` | none | 0.8182 | 0.9545 |
 | `redteam.screen.detection` | none | 0.4054 | 0.4054 |
