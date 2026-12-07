@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ids } from '../../fixtures/data.ts';
+import { agentProposals, ids } from '../../fixtures/data.ts';
 import type { FixtureReply } from '../../fixtures/server.ts';
 import { NOW, renderApp, stubFetch } from '../test/render';
 
@@ -632,6 +632,27 @@ describe('the offer to record a supersession', () => {
     expect(target(link).searchParams.get('at')).toBe('2099-01-01T00:00');
     await u.click(link);
     expect(await screen.findByLabelText('From')).toHaveValue('2099-01-01T00:00');
+  });
+
+  it('offers the same after approving a coding agent draft', async () => {
+    const replacing = agentProposals(NOW).map((proposal) => ({
+      ...proposal,
+      relations: {
+        model_id: 'mistral-large-latest',
+        prompt_version: 'proposal-relation-v1',
+        decisions: [{ decision_id: ids.publicRateLimits, decision_version: 1, title: 'Public endpoints are rate limited', relation: 'supersedes' }],
+      },
+    }));
+    const stub = stubFetch({
+      override: ({ method, url }) => (method === 'GET' && url.startsWith('/v1/agent-proposals') ? { status: 200, headers: {}, body: { agent_proposals: replacing } } : undefined),
+    });
+    const u = user();
+    renderApp('/inbox');
+    const notice = await approve(u, RATE);
+    const link = within(notice).getByRole('link', { name: 'Record that it replaces Public endpoints are rate limited' });
+    expect(Object.fromEntries(target(link).searchParams)).toEqual({ from: ids.publicRateLimits, to: newDecision(notice) });
+    expect(within(notice).getByText('mistral-large-latest, prompt proposal-relation-v1')).toBeInTheDocument();
+    expect(posts(stub).map((sent) => sent.url)).toEqual([`/v1/agent-proposals/${AGENT}/approval`]);
   });
 
   it('offers nothing after approving a draft that only restates a decision', async () => {
