@@ -64,6 +64,7 @@ func TestAIActGuardrails(t *testing.T) {
 	checkViewUsesModelLabel(t, filepath.Join(root, "web", "src", "views", "DecisionDetail.tsx"), "model_id")
 	checkViewUsesModelLabel(t, filepath.Join(root, "web", "src", "views", "NewDecision.tsx"), "ai_generated")
 	checkAdvisoryVerdictSurfaces(t, root)
+	checkSupersessionOffer(t, root)
 }
 
 func skipAIActDir(name string) bool {
@@ -240,6 +241,42 @@ func checkAdvisoryVerdictSurfaces(t *testing.T, root string) {
 		if strings.Contains(checkSrc, forbidden) {
 			t.Errorf("%s must never conclude %s", checkPath, forbidden)
 		}
+	}
+}
+
+// checkSupersessionOffer holds ADR-0152 decision 5 on the offer made after an approval (ADR-0177). It
+// shows model output again, so it carries the label, says that it records nothing, names the old decision
+// by the id the server stored, and is made for a supersedes hint only.
+func checkSupersessionOffer(t *testing.T, root string) {
+	t.Helper()
+	offerPath := filepath.Join(root, "web", "src", "components", "SupersessionOffer.tsx")
+	data, err := os.ReadFile(offerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	for _, want := range []string{
+		"<ModelLabel",
+		"model_id",
+		"prompt_version",
+		"A model said the new decision replaces this one. Nothing is recorded until you send the supersession form.",
+		"supersessionOfferPath(hint.decision_id, decisionId,",
+		"hint.relation === 'supersedes'",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("%s missing required AI Act guardrail %q", offerPath, want)
+		}
+	}
+	if strings.Contains(src, "dangerouslySetInnerHTML") {
+		t.Errorf("%s must render a hint title strictly as plain text", offerPath)
+	}
+	actionsPath := filepath.Join(root, "web", "src", "views", "ReviewActions.tsx")
+	actions, err := os.ReadFile(actionsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(actions), "<SupersessionOffer") {
+		t.Errorf("%s must render <SupersessionOffer", actionsPath)
 	}
 }
 

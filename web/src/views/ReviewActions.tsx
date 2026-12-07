@@ -3,13 +3,14 @@ import { Link } from 'react-router';
 
 import { calls } from '../api/calls';
 import { useResource, useWrite } from '../api/hooks';
-import type { ApprovalRequest, CheckApprovalRequest } from '../api/types';
+import type { ApprovalRequest, CheckApprovalRequest, ProposalRelations } from '../api/types';
 import { Button, TextField } from '../brand';
 import { Confirm, useActionsFocus, type Report } from '../components/Confirm';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Loading } from '../components/Loading';
 import { ScopePicker } from '../components/ScopePicker';
 import { SelectField } from '../components/SelectField';
+import { SupersessionOffer } from '../components/SupersessionOffer';
 import type { Json } from '../lib/json';
 import { aYearAfter, approvalRequest, checkApproval, CRITICALITIES, rejection, slugFrom, today, type ApprovalForm, type Criticality } from '../state/edr';
 import { decisionPath } from '../state/decision';
@@ -42,12 +43,15 @@ export function ReviewActions({
   id,
   payload,
   sourceUrl,
+  relations,
   report,
 }: {
   queue: Queue;
   id: string;
   payload: Json;
   sourceUrl?: unknown;
+  /** The hints a model wrote on the draft, kept for the offer after an approval (ADR-0177). */
+  relations?: ProposalRelations;
   report(report: Report): void;
 }) {
   const [mode, setMode] = useState<Mode>('idle');
@@ -59,7 +63,7 @@ export function ReviewActions({
   };
 
   if (mode === 'approve') {
-    return <ApproveForm queue={queue} id={id} title={title} payload={payload} sourceUrl={sourceUrl} report={report} onCancel={close} />;
+    return <ApproveForm queue={queue} id={id} title={title} payload={payload} sourceUrl={sourceUrl} relations={relations} report={report} onCancel={close} />;
   }
   if (mode === 'reject') return <RejectConfirm queue={queue} id={id} title={title} report={report} onCancel={close} />;
   return (
@@ -97,6 +101,7 @@ function ApproveForm({
   title: draftName,
   payload,
   sourceUrl,
+  relations,
   report,
   onCancel,
 }: {
@@ -105,6 +110,7 @@ function ApproveForm({
   title: string;
   payload: Json;
   sourceUrl: unknown;
+  relations: ProposalRelations | undefined;
   report(report: Report): void;
   onCancel(): void;
 }) {
@@ -149,7 +155,12 @@ function ApproveForm({
       report({
         tone: 'info',
         title: `Approved "${form.title}".`,
-        body: decision ? <Link to={decisionPath(decision)}>Open the decision</Link> : undefined,
+        body: decision ? (
+          <>
+            <Link to={decisionPath(decision)}>Open the decision</Link>
+            <SupersessionOffer relations={relations} decisionId={decision} startsOn={form.validFrom} />
+          </>
+        ) : undefined,
       });
     } else if (outcome.status === 'failed' && (outcome.error.status === 409 || outcome.error.status === 404)) {
       report(STALE);

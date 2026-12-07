@@ -100,7 +100,7 @@ function PullRequest({ proposal, report }: { proposal: Proposal; report: (report
       <Advisory />
       <Relations relations={proposal.relations} />
       <Raw value={proposal.payload} title="Draft" />
-      <ReviewActions queue="proposals" id={proposal.id} payload={proposal.payload} sourceUrl={proposal.source_url} report={report} />
+      <ReviewActions queue="proposals" id={proposal.id} payload={proposal.payload} sourceUrl={proposal.source_url} relations={proposal.relations} report={report} />
     </>
   );
 }
@@ -124,7 +124,7 @@ function FromAgent({ proposal, report }: { proposal: AgentProposal; report: (rep
       </dl>
       <Relations relations={proposal.relations} />
       <Raw value={proposal.payload} title="Draft" />
-      <ReviewActions queue="agent-proposals" id={proposal.id} payload={proposal.payload} report={report} />
+      <ReviewActions queue="agent-proposals" id={proposal.id} payload={proposal.payload} relations={proposal.relations} report={report} />
     </>
   );
 }
