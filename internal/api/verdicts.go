@@ -40,7 +40,8 @@ type uploadAnswer struct {
 // upload stores the verdicts of one CI run. wrapUpload has verified the token and mapped its repository, so
 // the tenant and the run are the ones in the request context, and nothing in the body can name either. The
 // body is read whole before anything is stored, and one over the cap is 413 with nothing stored. A repeat of
-// the same run and content is 200 with the first upload's id and adds nothing.
+// the same run and content is 200 with the first upload's id and adds nothing. A report with a verdict for an
+// llm-advisory check is 400 with nothing stored (ADR-0178).
 func (h *verdictRoutes) upload(w http.ResponseWriter, r *http.Request) {
 	tenant, ok := tenantOf(r)
 	run, hasRun := runOf(r)
@@ -80,6 +81,10 @@ func (h *verdictRoutes) upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	stored, err := verification.Store(r.Context(), h.db, tenant, run, upload)
+	if errors.Is(err, verification.ErrInvalid) {
+		writeError(w, http.StatusBadRequest, errInvalidQuery)
+		return
+	}
 	if err != nil {
 		if h.log != nil {
 			h.log.Warn("an upload could not be stored", "repository_id", run.RepositoryID, "run_id", run.RunID, "error", err.Error())
@@ -94,7 +99,8 @@ func (h *verdictRoutes) upload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, uploadAnswer{ID: stored.ID, Verdicts: stored.Verdicts})
 }
 
-// uploadLive stores a live/drift verdict report signed by a pinned ipso-agent key (ADR-0162).
+// uploadLive stores a live/drift verdict report signed by a pinned ipso-agent key (ADR-0162). It refuses a
+// verdict for an llm-advisory check as upload does (ADR-0178).
 func (h *verdictRoutes) uploadLive(w http.ResponseWriter, r *http.Request) {
 	tenant, ok := tenantOf(r)
 	agent, hasAgent := liveAgentOf(r)
@@ -129,6 +135,10 @@ func (h *verdictRoutes) uploadLive(w http.ResponseWriter, r *http.Request) {
 	upload.SourceKind = "live"
 	run := verification.LiveAgentRun(agent.Pin, agent.Timestamp, upload.Digest)
 	stored, err := verification.Store(r.Context(), h.db, tenant, run, upload)
+	if errors.Is(err, verification.ErrInvalid) {
+		writeError(w, http.StatusBadRequest, errInvalidQuery)
+		return
+	}
 	if err != nil {
 		if h.log != nil {
 			h.log.Warn("a live upload could not be stored", "pin", agent.Pin.Name, "error", err.Error())

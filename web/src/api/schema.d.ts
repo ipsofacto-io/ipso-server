@@ -544,7 +544,7 @@ export interface paths {
         put?: never;
         /**
          * Store the verdicts of one CI run.
-         * @description Accepted only with a GitHub Actions OIDC token for this server's CI audience, in the Authorization header. The tenant is the one that owns the GitHub App installation of the repository the token names, found through GitHub and the installation mapping (ADR-0101), and the body has no field that names a tenant, a repository, a commit or a run. The route exists only when the server is configured for uploads, and it takes no query. The body holds the verdict report an `ipso check` command wrote with `--report`, and the SHA-256 of the SARIF file it wrote with `--sarif`. Plan values, resource addresses, violation messages and SARIF never leave the runner (ADR-0006). The same run, attempt and content is stored once: a repeat is 200 with the first upload's id, and a new upload is 201.
+         * @description Accepted only with a GitHub Actions OIDC token for this server's CI audience, in the Authorization header. The tenant is the one that owns the GitHub App installation of the repository the token names, found through GitHub and the installation mapping (ADR-0101), and the body has no field that names a tenant, a repository, a commit or a run. The route exists only when the server is configured for uploads, and it takes no query. The body holds the verdict report an `ipso check` command wrote with `--report`, and the SHA-256 of the SARIF file it wrote with `--sarif`. Plan values, resource addresses, violation messages and SARIF never leave the runner (ADR-0006). The same run, attempt and content is stored once: a repeat is 200 with the first upload's id, and a new upload is 201. A new upload with a verdict for the check index of an `llm-advisory` check, in the decision version in force when it is stored, is 400 and nothing of it is stored (ADR-0178).
          */
         post: operations["upload_verdicts"];
         delete?: never;
@@ -955,7 +955,7 @@ export interface paths {
         put?: never;
         /**
          * Upload live infrastructure drift verdicts signed by a registered ipso-agent pin (ADR-0162).
-         * @description Authenticated exclusively via X-Ipso-Agent-Pin, X-Ipso-Timestamp, and X-Ipso-Signature over the canonical payload digest. The tenant, repository, and environment are bound to the registered SPKI pin so an agent cannot upload verdicts outside its pinned scope.
+         * @description Authenticated exclusively via X-Ipso-Agent-Pin, X-Ipso-Timestamp, and X-Ipso-Signature over the canonical payload digest. The tenant, repository, and environment are bound to the registered SPKI pin so an agent cannot upload verdicts outside its pinned scope. A new upload with a verdict for the check index of an `llm-advisory` check, in the decision version in force when it is stored, is 400 and nothing of it is stored (ADR-0178).
          */
         post: operations["upload_live_verdicts"];
         delete?: never;
