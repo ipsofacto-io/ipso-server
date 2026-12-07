@@ -38,6 +38,7 @@ type Stored struct {
 // set to tenant, so row-level security lets it write that tenant's rows and no other's. The upload is
 // unique by tenant, repository, run, attempt and content digest: a repeat inserts nothing and returns
 // the first upload. The tenant must come from the installation mapping (ADR-0101), because Store trusts it.
+// A new upload with a verdict for an llm-advisory check is refused whole with ErrInvalid (ADR-0178).
 func Store(ctx context.Context, db *sql.DB, tenant uuid.UUID, run Run, up Upload) (Stored, error) {
 	if db == nil || tenant == uuid.Nil {
 		return Stored{}, errors.New("store: a database and a tenant are required")
@@ -96,6 +97,9 @@ func Store(ctx context.Context, db *sql.DB, tenant uuid.UUID, run Run, up Upload
 				fingerprints[i] = v.Fingerprints
 			}
 		}
+		if err := refuseAdvisoryChecks(ctx, tx, decisions, slugs, indexes); err != nil {
+			return Stored{}, err
+		}
 		digests, err := json.Marshal(fingerprints)
 		if err != nil {
 			return Stored{}, reduce("store: encode the fingerprints", err)
@@ -120,6 +124,39 @@ func Store(ctx context.Context, db *sql.DB, tenant uuid.UUID, run Run, up Upload
 		return Stored{}, reduce("store: commit", err)
 	}
 	return Stored{ID: id, Verdicts: len(up.Verdicts), Created: true}, nil
+}
+
+// refuseAdvisoryChecks returns ErrInvalid when a verdict names the index of an llm-advisory check. Only the
+// server writes the verdict of such a check, in a table of its own, so an upload has no source for one
+// (ADR-0174, ADR-0178). The checks are those of the version in force when the upload is stored, never ones the
+// report states. A verdict names the decision whose body holds its EDR id, or its slug when the body holds no
+// id. The three slices run in step.
+func refuseAdvisoryChecks(ctx context.Context, tx *sql.Tx, decisions, slugs []string, indexes []int32) error {
+	var advisory bool
+	// Each of the two joins is on equalities alone, so that it can be hashed. One join with an OR over the two
+	// ways of naming a decision compares every verdict with every advisory check, which takes minutes when
+	// both run into the thousands.
+	if err := tx.QueryRowContext(ctx, `
+		WITH advisory AS (
+		  SELECT coalesce(d.body->>'id', '') AS id, d.body->>'slug' AS slug, (c.ord - 1)::int4 AS check_index
+		  FROM registry.decision_version d
+		  CROSS JOIN LATERAL jsonb_array_elements(d.body->'checks') WITH ORDINALITY AS c(item, ord)
+		  WHERE d.tenant_id = ipso.current_tenant()
+		    AND d.valid_period @> now()
+		    AND d.body @> '{"checks": [{"engine": "llm-advisory"}]}'
+		    AND c.item->>'engine' = 'llm-advisory'
+		), named AS (
+		  SELECT * FROM unnest($1::text[], $2::text[], $3::int4[]) AS t(decision_id, slug, check_index)
+		)
+		SELECT EXISTS (SELECT 1 FROM named n JOIN advisory a ON a.id = n.decision_id AND a.check_index = n.check_index)
+		    OR EXISTS (SELECT 1 FROM named n JOIN advisory a ON a.id = '' AND a.slug = n.slug AND a.check_index = n.check_index)`,
+		decisions, slugs, indexes).Scan(&advisory); err != nil {
+		return reduce("store: read the advisory checks", err)
+	}
+	if advisory {
+		return invalid("a verdict names the index of an llm-advisory check")
+	}
+	return nil
 }
 
 // reduce keeps the operation and the class of the cause and drops the rest of err's text. A database
