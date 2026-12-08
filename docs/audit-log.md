@@ -1,6 +1,6 @@
 # The audit log
 
-`identity.action_log` records what a person, an agent, or an operator command did, and since [ADR-0126](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0126-hash-chained-action-log.md) it is a hash chain: every tenant has one chain, the database sets each entry's place in it, and an entry cannot be changed or removed without the chain showing it. An auditor or an admin reads it as JSON lines, and an operator checks it with a command.
+`identity.action_log` records what a person, an agent, or an operator command did, and since ADR-0126 it is a hash chain: every tenant has one chain, the database sets each entry's place in it, and an entry cannot be changed or removed without the chain showing it. An auditor or an admin reads it as JSON lines, and an operator checks it with a command.
 
 ## What is in the log
 
@@ -9,9 +9,9 @@
 | `api.<operation>` for every write a person makes and for starting and downloading an export | the write, in the same transaction | the ids it wrote, never a reason, a ticket or a body |
 | `api.<operation>` for every call an agent makes | the guard, before the call runs | the request target, cut to 200 characters |
 | `decisions.applicable`, `decisions.get`, `checks.evaluate`, `decisions.propose` | the remote MCP handler, before the tool runs | the repository, the reference or the title, cut to 200 characters |
-| `operator.export`, `operator.restore`, `operator.offboard`, `operator.bind_installation` | the operator command, in its transaction, or for an export in the next one ([ADR-0129](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0129-operator-command-audit.md)) | ids and counts, never a row, a recipient or a key |
+| `operator.export`, `operator.restore`, `operator.offboard`, `operator.bind_installation` | the operator command, in its transaction, or for an export in the next one (ADR-0129) | ids and counts, never a row, a recipient or a key |
 
-A write that cannot be logged does not run, and an entry never outlives a write that failed. A person's reads, a refused call, a CI verdict upload, the worker's jobs, a sign-in, `tenant create` and an installation unbind are not in the log. The one sign-in that is logged is the first one with an invitation, which writes a person ([ADR-0127](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0127-invitations.md)). An export, a restore, an offboard and a bind name the reserved operator principal ([ADR-0129](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0129-operator-command-audit.md)). An export the API or the worker makes is the person's entry and does not also write `operator.export`.
+A write that cannot be logged does not run, and an entry never outlives a write that failed. A person's reads, a refused call, a CI verdict upload, the worker's jobs, a sign-in, `tenant create` and an installation unbind are not in the log. The one sign-in that is logged is the first one with an invitation, which writes a person (ADR-0127). An export, a restore, an offboard and a bind name the reserved operator principal (ADR-0129). An export the API or the worker makes is the person's entry and does not also write `operator.export`.
 
 ## The chain
 
@@ -35,7 +35,7 @@ A vector to check an implementation against, the first entry of a chain:
 
 ## The log is append-only
 
-`ipso_app` can select and insert and nothing else. Two triggers, `action_log_append_only` and `action_log_no_truncate`, refuse update, delete and truncate for the owner of the table and for a superuser too. They are ordinary triggers, so the restore and offboard commands, which run with `session_replication_role = replica` ([ADR-0100](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0100-tenant-lifecycle-and-crypto-shredding.md)), still work. Whoever can turn triggers off can still rewrite the table, which is why the chain is checked.
+`ipso_app` can select and insert and nothing else. Two triggers, `action_log_append_only` and `action_log_no_truncate`, refuse update, delete and truncate for the owner of the table and for a superuser too. They are ordinary triggers, so the restore and offboard commands, which run with `session_replication_role = replica` (ADR-0100), still work. Whoever can turn triggers off can still rewrite the table, which is why the chain is checked.
 
 ## Reading it: `GET /v1/audit-log`
 

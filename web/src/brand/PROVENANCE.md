@@ -2,7 +2,7 @@
 
 The files of this directory are a copy of `src/` of the private repository `ipsofacto-io/ipso-brand-kit`, without `styles/fonts.css`, at commit `7fff44c5397033a89be6eba68b512f0378c4ee16`. `web/public` holds the favicon, the app icons and the manifest of the kit's `public/` at the same commit.
 
-Do not edit these files here. A change of the identity is a pull request in the kit first, and then this copy is repeated at the new commit and this file names it ([ADR-0107](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0107-brand-kit-visual-system.md)).
+Do not edit these files here. A change of the identity is a pull request in the kit first, and then this copy is repeated at the new commit and this file names it (ADR-0107).
 
 The kit is private and this repository is public, so the app copies what it needs and does not fetch the kit at build time.
 

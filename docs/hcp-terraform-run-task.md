@@ -87,7 +87,7 @@ The tests run against a fake API that follows the published contract. On 2026-11
 | A plan that breaks a blocking decision | The task reported `failed` with "1 blocking, 0 could not be evaluated, 1 warnings, 0 waived, 0 passed". The run ended with `Task Stage failed`, and no apply was offered |
 | A plan that breaks only a warning decision | The task reported `passed` with "0 blocking, 0 could not be evaluated, 1 warnings, 0 waived, 1 passed", and the apply was offered |
 | A request with a wrong `X-TFC-Task-Signature` | The service answered 401 |
-| Saving the task | HCP Terraform sent a signed request that belongs to no run, and the save succeeded on the 200. The service then also reported a result for it, which HCP Terraform refused with 401. A request outside the four run stages now does no work ([ADR-0080](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0080-run-task-requests-outside-a-run.md)) |
+| Saving the task | HCP Terraform sent a signed request that belongs to no run, and the save succeeded on the 200. The service then also reported a result for it, which HCP Terraform refused with 401. A request outside the four run stages now does no work (ADR-0080) |
 
 The service logged the plan hash and the check counts of each run, and nothing from the plan.
 
