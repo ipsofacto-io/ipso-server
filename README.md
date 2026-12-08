@@ -74,6 +74,8 @@ See [docs/database.md](docs/database.md) for the exact bootstrap SQL, `btree_gis
 | [docs/telemetry.md](docs/telemetry.md) | OpenTelemetry metrics, traces, and local Grafana stack |
 | [api/openapi.yaml](api/openapi.yaml) | OpenAPI 3.1 HTTP API specification |
 
+Pages cite design decisions as ADR-NNNN. The ADRs are in `ipsofacto-io/ipso-spec`, a private repository, so each page states the reasoning it relies on.
+
 ## Module boundary and enterprise builds
 
 - `go.mod` may require `ipso` (`pkg/*` shared libraries).

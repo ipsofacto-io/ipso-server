@@ -1,6 +1,6 @@
 # Telemetry
 
-`ipso-server` can send OpenTelemetry traces and metrics over OTLP/HTTP ([ADR-0155](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0155-opentelemetry-over-otlp-with-an-attribute-allowlist.md)). It sends nothing until an operator sets one variable, so an install that is not told where to send telemetry sends none.
+`ipso-server` can send OpenTelemetry traces and metrics over OTLP/HTTP (ADR-0155). It sends nothing until an operator sets one variable, so an install that is not told where to send telemetry sends none.
 
 ## Turn it on
 
@@ -45,7 +45,7 @@ A span or a metric point carries these keys and no others.
 
 ## What is never sent
 
-Telemetry never holds a path, a query string, a header, a client address, a user agent, a request or response body, the text of an error, a name, a login, an email, a repository, a token or a person of any kind. The tenant id is the only identifier. No dimension names a person ([ADR-0012](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0012-no-per-person-metrics.md)).
+Telemetry never holds a path, a query string, a header, a client address, a user agent, a request or response body, the text of an error, a name, a login, an email, a repository, a token or a person of any kind. The tenant id is the only identifier. No dimension names a person (ADR-0012).
 
 The code that records a point passes bounded values, and two more layers hold if a later change records something else. A metric view keeps only the keys above. The exporters drop every other span attribute, every span event and link, the text of a span status, and the attributes of an exemplar. A `traceparent` header from a caller is ignored, and nothing is propagated to GitHub, a model provider or HCP Terraform.
 

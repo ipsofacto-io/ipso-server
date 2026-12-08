@@ -1,6 +1,6 @@
 # Roles
 
-Every route of the control plane API and every call of remote MCP asks a role policy before it runs ([ADR-0108](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0108-role-policy.md)). The policy is Rego, embedded in the binary from [internal/authz/policy.rego](../internal/authz/policy.rego) and compiled when the process starts, with no network and no clock. A policy that does not compile stops the process. Authentication still decides who calls. The policy decides what that principal may do.
+Every route of the control plane API and every call of remote MCP asks a role policy before it runs (ADR-0108). The policy is Rego, embedded in the binary from [internal/authz/policy.rego](../internal/authz/policy.rego) and compiled when the process starts, with no network and no clock. A policy that does not compile stops the process. Authentication still decides who calls. The policy decides what that principal may do.
 
 A principal holds a role through a row of `identity.role_binding`. A principal with no binding is refused every route with 403 `{"error":"forbidden"}`, the same answer as a token that speaks for no principal, and the answer says nothing about the resource. The server logs one line with the tenant, the principal, the operation and the action.
 
@@ -16,7 +16,7 @@ A principal holds a role through a row of `identity.role_binding`. A principal w
 | `auditor` | yes | yes | | | | | |
 | `agent` | yes | | yes | | | | |
 
-The write routes of the table are served ([ADR-0109](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0109-control-plane-write-routes.md), and [ADR-0116](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0116-check-proposal-approval.md) for a drafted check), the invitation routes ([ADR-0127](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0127-invitations.md)) for the people an admin adds, and the role binding routes ([ADR-0128](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0128-role-bindings.md)) for changing and revoking a role. The export is [ADR-0111](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0111-tenant-export-through-the-api.md). The five `GET /v1/audit/*` routes and `GET /v1/audit-log` need `auditor` or `admin`. Every other read, and the MCP tools, need any role. Proposing over MCP needs `contributor`, `decision-owner`, `approver` or `agent`.
+The write routes of the table are served (ADR-0109, and ADR-0116 for a drafted check), the invitation routes (ADR-0127) for the people an admin adds, and the role binding routes (ADR-0128) for changing and revoking a role. The export is ADR-0111. The five `GET /v1/audit/*` routes and `GET /v1/audit-log` need `auditor` or `admin`. Every other read, and the MCP tools, need any role. Proposing over MCP needs `contributor`, `decision-owner`, `approver` or `agent`.
 
 An admin manages people and structure and does not approve or waive, so the person who grants a role is not the person who approves a decision.
 
@@ -24,7 +24,7 @@ An admin manages people and structure and does not approve or waive, so the pers
 
 A principal of kind `agent` holds the `agent` role and nothing else, and a person never holds it. The database refuses any other binding, and the policy also refuses an agent every action that needs a person, whatever it holds.
 
-A principal of kind `operator` is the reserved principal an operator command names ([ADR-0129](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0129-operator-command-audit.md)). It holds no role and no login, and the database refuses both.
+A principal of kind `operator` is the reserved principal an operator command names (ADR-0129). It holds no role and no login, and the database refuses both.
 
 ## Scopes
 
@@ -58,7 +58,7 @@ The approver of a waiver or an approval is the authenticated person and is never
 
 ## The export routes
 
-Only an `admin` who is a person takes the action `tenant.export` ([ADR-0111](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0111-tenant-export-through-the-api.md)). It is tenant-wide and names no scope, so a binding to a scope never covers it, and every other role, an agent included, is refused with the same plain 403. A refusal stores nothing and logs nothing.
+Only an `admin` who is a person takes the action `tenant.export` (ADR-0111). It is tenant-wide and names no scope, so a binding to a scope never covers it, and every other role, an agent included, is refused with the same plain 403. A refusal stores nothing and logs nothing.
 
 | Route | Action | Roles |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Starting an export and downloading one are logged with the person's id in `ident
 
 ## The invitation routes
 
-Only an `admin` who is a person takes the action `principal.manage` ([ADR-0127](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0127-invitations.md)). It is tenant-wide and names no scope, so a binding to a scope never covers it, and every other role, an agent included, is refused with the same plain 403. A refusal stores nothing and logs nothing.
+Only an `admin` who is a person takes the action `principal.manage` (ADR-0127). It is tenant-wide and names no scope, so a binding to a scope never covers it, and every other role, an agent included, is refused with the same plain 403. A refusal stores nothing and logs nothing.
 
 | Route | Action | Roles |
 | --- | --- | --- |
@@ -86,11 +86,11 @@ An invitation names the person and one role the person may hold, so never `agent
 | --- | --- | --- |
 | `GET /v1/audit-log` | `audit.read` | auditor, admin |
 
-The action is the one of the five audit questions, so the same two roles hold it and an agent never does ([ADR-0126](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0126-hash-chained-action-log.md)). The route is tenant-wide and takes no scope. Reading the log writes no entry. The format of a line and how to check a chain are in [docs/audit-log.md](audit-log.md).
+The action is the one of the five audit questions, so the same two roles hold it and an agent never does (ADR-0126). The route is tenant-wide and takes no scope. Reading the log writes no entry. The format of a line and how to check a chain are in [docs/audit-log.md](audit-log.md).
 
 ## Bind and revoke
 
-`ipso-server tenant create --person …` binds the first person of a tenant as `admin` ([docs/tenants.md](tenants.md)). A person is added with an invitation ([docs/login.md](login.md#invite-a-person)). An admin changes the roles of a person or an agent through the API ([ADR-0128](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0128-role-bindings.md)).
+`ipso-server tenant create --person …` binds the first person of a tenant as `admin` ([docs/tenants.md](tenants.md)). A person is added with an invitation ([docs/login.md](login.md#invite-a-person)). An admin changes the roles of a person or an agent through the API (ADR-0128).
 
 Only an `admin` who is a person takes these routes. The action is `principal.manage`, the same one as the invitations, so it is tenant-wide and an agent is refused with the same plain 403. A refusal stores nothing and logs nothing.
 

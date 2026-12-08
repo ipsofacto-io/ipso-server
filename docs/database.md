@@ -1,6 +1,6 @@
 # Database setup and migrations
 
-`ipso-server` stores its bitemporal decision registry, identity tables, and River job queue in **PostgreSQL 18** ([ADR-0003](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0003-bitemporal-store-on-postgresql-18.md)).
+`ipso-server` stores its bitemporal decision registry, identity tables, and River job queue in **PostgreSQL 18** (ADR-0003).
 
 ## One-time administrator bootstrap
 
@@ -11,7 +11,7 @@ Because neither runtime role has `CREATEROLE` or superuser privileges, a databas
    - `ipso_app`: owns nothing and receives only least-privilege grants created by migrations.
 2. Create an empty database owned by `ipso_migrate`.
 3. Ensure `btree_gist` is available to `ipso_migrate` (if your managed provider restricts extension creation, create `btree_gist` as a superuser before the first run).
-4. Optional (PostgreSQL 15+): grant `session_replication_role` to `ipso_migrate` for `ipso-server tenant restore` and `tenant offboard` ([ADR-0100](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0100-tenant-lifecycle-and-crypto-shredding.md)). `ipso_app` never gets this grant; providers that refuse it can still run every other command:
+4. Optional (PostgreSQL 15+): grant `session_replication_role` to `ipso_migrate` for `ipso-server tenant restore` and `tenant offboard` (ADR-0100). `ipso_app` never gets this grant; providers that refuse it can still run every other command:
 
    ```sql
    GRANT SET ON PARAMETER session_replication_role TO ipso_migrate;
@@ -32,7 +32,7 @@ Because neither runtime role has `CREATEROLE` or superuser privileges, a databas
 
 ## Running migrations
 
-Migrations are embedded goose v3.29.0 SQL files applied by one command ([ADR-0050](https://github.com/ipsofacto-io/ipso-spec/blob/main/docs/adr/0050-schema-migrations-with-goose.md)):
+Migrations are embedded goose v3.29.0 SQL files applied by one command (ADR-0050):
 
 ```sh
 IPSO_MIGRATE_DATABASE_URL=postgres://ipso_migrate:...@db.example/ipso ipso-server migrate
