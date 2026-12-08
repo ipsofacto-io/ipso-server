@@ -1,3 +1,5 @@
+import { GitPullRequest, Robot, TerminalWindow, Tray } from '@phosphor-icons/react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 
 import { calls } from '../api/calls';
@@ -18,9 +20,24 @@ const RAW_LIMIT = 8_000;
 
 const advisory = 'A person approves it, and it does not block a merge.';
 
+type InboxTab = 'all' | 'proposals' | 'agents' | 'checks';
+
+interface QueueCount {
+  loaded: number;
+  hasMore: boolean;
+  ready: boolean;
+}
+
+const INITIAL_COUNT: QueueCount = { loaded: 0, hasMore: false, ready: false };
+
+function formatCount(count: QueueCount): string | null {
+  if (!count.ready) return null;
+  return count.hasMore ? `${count.loaded}+` : String(count.loaded);
+}
+
 function ModelLabel({ modelID, promptVersion }: { modelID: string; promptVersion: string }) {
   return (
-    <div>
+    <div className="p-model-label">
       <dt>AI-generated</dt>
       <dd className="mono">{`${modelID}, prompt ${promptVersion}`}</dd>
     </div>
@@ -56,7 +73,7 @@ function Relations({ relations }: { relations?: ProposalRelations }) {
           </li>
         ))}
       </ul>
-      <dl className="meta">
+      <dl className="p-queue-meta">
         <ModelLabel modelID={relations.model_id} promptVersion={relations.prompt_version} />
       </dl>
       <p className="muted">{relationAdvisory}</p>
@@ -68,7 +85,9 @@ function Raw({ value, title }: { value: unknown; title: string }) {
   return (
     <details>
       <summary>{title}</summary>
-      <Code lang="json">{preview(value, RAW_LIMIT)}</Code>
+      <div className="p-code-wrap">
+        <Code lang="json">{preview(value, RAW_LIMIT)}</Code>
+      </div>
     </details>
   );
 }
@@ -76,11 +95,11 @@ function Raw({ value, title }: { value: unknown; title: string }) {
 function PullRequest({ proposal, report }: { proposal: Proposal; report: (report: Report) => void }) {
   return (
     <>
-      <header className="card-head">
-        <h3 className="card-title">{proposalTitle(proposal.payload)}</h3>
-        <DecisionStatus status="proposed" />
+      <header className="p-queue-head">
+        <h3 className="p-queue-title">{proposalTitle(proposal.payload)}</h3>
+        <DecisionStatus status="proposed" compact />
       </header>
-      <dl className="meta">
+      <dl className="p-queue-meta">
         <div>
           <dt>Pull request</dt>
           <dd>
@@ -100,7 +119,14 @@ function PullRequest({ proposal, report }: { proposal: Proposal; report: (report
       <Advisory />
       <Relations relations={proposal.relations} />
       <Raw value={proposal.payload} title="Draft" />
-      <ReviewActions queue="proposals" id={proposal.id} payload={proposal.payload} sourceUrl={proposal.source_url} relations={proposal.relations} report={report} />
+      <ReviewActions
+        queue="proposals"
+        id={proposal.id}
+        payload={proposal.payload}
+        sourceUrl={proposal.source_url}
+        relations={proposal.relations}
+        report={report}
+      />
     </>
   );
 }
@@ -108,11 +134,11 @@ function PullRequest({ proposal, report }: { proposal: Proposal; report: (report
 function FromAgent({ proposal, report }: { proposal: AgentProposal; report: (report: Report) => void }) {
   return (
     <>
-      <header className="card-head">
-        <h3 className="card-title">{proposalTitle(proposal.payload)}</h3>
-        <DecisionStatus status="proposed" />
+      <header className="p-queue-head">
+        <h3 className="p-queue-title">{proposalTitle(proposal.payload)}</h3>
+        <DecisionStatus status="proposed" compact />
       </header>
-      <dl className="meta">
+      <dl className="p-queue-meta">
         <div>
           <dt>Proposed by</dt>
           <dd>A coding agent</dd>
@@ -124,7 +150,13 @@ function FromAgent({ proposal, report }: { proposal: AgentProposal; report: (rep
       </dl>
       <Relations relations={proposal.relations} />
       <Raw value={proposal.payload} title="Draft" />
-      <ReviewActions queue="agent-proposals" id={proposal.id} payload={proposal.payload} relations={proposal.relations} report={report} />
+      <ReviewActions
+        queue="agent-proposals"
+        id={proposal.id}
+        payload={proposal.payload}
+        relations={proposal.relations}
+        report={report}
+      />
     </>
   );
 }
@@ -134,11 +166,11 @@ function TemplateCheck({ proposal, ref, name, report }: { proposal: CheckProposa
   const reads = [...asStrings(proposal.spec.resources), ...asStrings(proposal.spec.languages)];
   return (
     <>
-      <header className="card-head">
-        <h3 className="card-title">{`Check for ${name}`}</h3>
-        <DecisionStatus status="proposed" />
+      <header className="p-queue-head">
+        <h3 className="p-queue-title">{`Check for ${name}`}</h3>
+        <DecisionStatus status="proposed" compact />
       </header>
-      <dl className="meta">
+      <dl className="p-queue-meta">
         <div>
           <dt>Decision</dt>
           <dd>
@@ -165,7 +197,12 @@ function TemplateCheck({ proposal, ref, name, report }: { proposal: CheckProposa
       </dl>
       <Advisory />
       <p className="muted">The model chose this built-in template of ipso. The rule and its tests ship with the ipso version that builds the check.</p>
-      <CheckActions decisionId={proposal.decision_id} id={proposal.id} title={`the check for ${name}, captured ${formatTime(proposal.captured_at)}`} report={report} />
+      <CheckActions
+        decisionId={proposal.decision_id}
+        id={proposal.id}
+        title={`the check for ${name}, captured ${formatTime(proposal.captured_at)}`}
+        report={report}
+      />
     </>
   );
 }
@@ -178,11 +215,11 @@ function DraftedCheck({ proposal, report }: { proposal: CheckProposal; report: (
   const rego = source.length > RAW_LIMIT ? `${source.slice(0, RAW_LIMIT)}\n# ... cut` : source;
   return (
     <>
-      <header className="card-head">
-        <h3 className="card-title">{`Check for ${name}`}</h3>
-        <DecisionStatus status="proposed" />
+      <header className="p-queue-head">
+        <h3 className="p-queue-title">{`Check for ${name}`}</h3>
+        <DecisionStatus status="proposed" compact />
       </header>
-      <dl className="meta">
+      <dl className="p-queue-meta">
         <div>
           <dt>Decision</dt>
           <dd>
@@ -210,43 +247,166 @@ function DraftedCheck({ proposal, report }: { proposal: CheckProposal; report: (
       <Advisory />
       <details>
         <summary>Policy</summary>
-        <Code lang="rego">{rego}</Code>
+        <div className="p-code-wrap">
+          <Code lang="rego">{rego}</Code>
+        </div>
       </details>
-      <CheckActions decisionId={proposal.decision_id} id={proposal.id} title={`the check for ${name}, captured ${formatTime(proposal.captured_at)}`} report={report} />
+      <CheckActions
+        decisionId={proposal.decision_id}
+        id={proposal.id}
+        title={`the check for ${name}, captured ${formatTime(proposal.captured_at)}`}
+        report={report}
+      />
     </>
   );
 }
 
 export function InboxView() {
+  const [activeTab, setActiveTab] = useState<InboxTab>('all');
+  const [counts, setCounts] = useState<{ proposals: QueueCount; agents: QueueCount; checks: QueueCount }>({
+    proposals: INITIAL_COUNT,
+    agents: INITIAL_COUNT,
+    checks: INITIAL_COUNT,
+  });
+
+  const recordCount = useCallback((key: 'proposals' | 'agents' | 'checks', size: number, append: boolean) => {
+    setCounts((current) => ({
+      ...current,
+      [key]: {
+        loaded: append ? current[key].loaded + size : size,
+        hasMore: size === QUEUE_PAGE,
+        ready: true,
+      },
+    }));
+  }, []);
+
+  const loadProposals = useCallback(
+    async (before: string | undefined, signal: AbortSignal) => {
+      const items = (await calls.listProposals({ limit: QUEUE_PAGE, before }, signal)).proposals;
+      recordCount('proposals', items.length, before !== undefined);
+      return items;
+    },
+    [recordCount],
+  );
+
+  const loadAgents = useCallback(
+    async (before: string | undefined, signal: AbortSignal) => {
+      const items = (await calls.listAgentProposals({ limit: QUEUE_PAGE, before }, signal)).agent_proposals;
+      recordCount('agents', items.length, before !== undefined);
+      return items;
+    },
+    [recordCount],
+  );
+
+  const loadChecks = useCallback(
+    async (before: string | undefined, signal: AbortSignal) => {
+      const items = (await calls.listCheckProposals({ limit: QUEUE_PAGE, before }, signal)).check_proposals;
+      recordCount('checks', items.length, before !== undefined);
+      return items;
+    },
+    [recordCount],
+  );
+
+  const anyReady = counts.proposals.ready || counts.agents.ready || counts.checks.ready;
+  const totalLoaded = counts.proposals.loaded + counts.agents.loaded + counts.checks.loaded;
+  const totalHasMore = counts.proposals.hasMore || counts.agents.hasMore || counts.checks.hasMore;
+  const allCountLabel = anyReady ? (totalHasMore ? `${totalLoaded}+` : String(totalLoaded)) : null;
+  const proposalsCountLabel = formatCount(counts.proposals);
+  const agentsCountLabel = formatCount(counts.agents);
+  const checksCountLabel = formatCount(counts.checks);
+
   return (
     <Page
       title="Inbox"
       intro="Drafts that wait for a person. Approve a draft to record it as a decision, or reject it. Approving a drafted check records the answer only: it writes no decision, and an approved check reaches a repository only when someone runs ipso deliver there."
     >
-      <Queue
-        title="Pull requests"
-        intro="Decisions a model found in merged pull requests."
-        empty="No pull request waits for review."
-        load={async (before, signal) => (await calls.listProposals({ limit: QUEUE_PAGE, before }, signal)).proposals}
-      >
-        {(proposal, report) => <PullRequest proposal={proposal} report={report} />}
-      </Queue>
-      <Queue
-        title="Coding agents"
-        intro="Decisions your coding agents proposed."
-        empty="No agent has proposed a decision."
-        load={async (before, signal) => (await calls.listAgentProposals({ limit: QUEUE_PAGE, before }, signal)).agent_proposals}
-      >
-        {(proposal, report) => <FromAgent proposal={proposal} report={report} />}
-      </Queue>
-      <Queue
-        title="Drafted checks"
-        intro="Checks drafted for a decision that passed every fixture. A check is answered once, and a rejected rule is not drafted again for the same version of the decision."
-        empty="No drafted check waits for review."
-        load={async (before, signal) => (await calls.listCheckProposals({ limit: QUEUE_PAGE, before }, signal)).check_proposals}
-      >
-        {(proposal, report) => <DraftedCheck proposal={proposal} report={report} />}
-      </Queue>
+      <div className="p-tabs" role="tablist" aria-label="Inbox queues">
+        <button
+          type="button"
+          role="tab"
+          id="inbox-tab-all"
+          className="p-tab"
+          aria-selected={activeTab === 'all'}
+          aria-controls="inbox-panel"
+          onClick={() => setActiveTab('all')}
+        >
+          <Tray size={16} weight="regular" aria-hidden="true" />
+          <span>All queues</span>
+          {allCountLabel !== null ? <span className="p-tab-count">{allCountLabel}</span> : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="inbox-tab-proposals"
+          className="p-tab"
+          aria-selected={activeTab === 'proposals'}
+          aria-controls="inbox-panel"
+          onClick={() => setActiveTab('proposals')}
+        >
+          <GitPullRequest size={16} weight="regular" aria-hidden="true" />
+          <span>PR drafts</span>
+          {proposalsCountLabel !== null ? <span className="p-tab-count">{proposalsCountLabel}</span> : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="inbox-tab-agents"
+          className="p-tab"
+          aria-selected={activeTab === 'agents'}
+          aria-controls="inbox-panel"
+          onClick={() => setActiveTab('agents')}
+        >
+          <Robot size={16} weight="regular" aria-hidden="true" />
+          <span>Agent drafts</span>
+          {agentsCountLabel !== null ? <span className="p-tab-count">{agentsCountLabel}</span> : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="inbox-tab-checks"
+          className="p-tab"
+          aria-selected={activeTab === 'checks'}
+          aria-controls="inbox-panel"
+          onClick={() => setActiveTab('checks')}
+        >
+          <TerminalWindow size={16} weight="regular" aria-hidden="true" />
+          <span>Check drafts</span>
+          {checksCountLabel !== null ? <span className="p-tab-count">{checksCountLabel}</span> : null}
+        </button>
+      </div>
+
+      <div id="inbox-panel" role="tabpanel" aria-labelledby={`inbox-tab-${activeTab}`} className="p-stack-lg">
+        <div hidden={activeTab !== 'all' && activeTab !== 'proposals'}>
+          <Queue
+            title="Pull requests"
+            intro="Decisions a model found in merged pull requests."
+            empty="No pull request waits for review."
+            load={loadProposals}
+          >
+            {(proposal, report) => <PullRequest proposal={proposal} report={report} />}
+          </Queue>
+        </div>
+        <div hidden={activeTab !== 'all' && activeTab !== 'agents'}>
+          <Queue
+            title="Coding agents"
+            intro="Decisions your coding agents proposed."
+            empty="No agent has proposed a decision."
+            load={loadAgents}
+          >
+            {(proposal, report) => <FromAgent proposal={proposal} report={report} />}
+          </Queue>
+        </div>
+        <div hidden={activeTab !== 'all' && activeTab !== 'checks'}>
+          <Queue
+            title="Drafted checks"
+            intro="Checks drafted for a decision that passed every fixture. A check is answered once, and a rejected rule is not drafted again for the same version of the decision."
+            empty="No drafted check waits for review."
+            load={loadChecks}
+          >
+            {(proposal, report) => <DraftedCheck proposal={proposal} report={report} />}
+          </Queue>
+        </div>
+      </div>
     </Page>
   );
 }

@@ -17,10 +17,11 @@ export function VerdictReading({ verdict }: { verdict: StoredVerdict }) {
   if (covered && waiver.expires_at) notes.push(`covered by a recorded waiver until ${formatTime(waiver.expires_at)}`);
   if (baseline) notes.push(`${baseline.waived} of ${baseline.fingerprints} in the recorded baseline`);
   if (!agrees) notes.push(`the run reported ${verdict.result}`);
+  const isBad = shown === 'fail' || shown === 'error';
   return (
     <>
-      <span className={shown === 'fail' || shown === 'error' ? 'result result-bad' : 'result'}>{shown}</span>
-      {notes.length > 0 ? <div className="muted">{notes.join(', ')}</div> : null}
+      <span className={isBad ? 'p-tag p-tag-danger result result-bad' : 'p-tag result'}>{shown}</span>
+      {notes.length > 0 ? <div className="p-record-meta">{notes.join(', ')}</div> : null}
     </>
   );
 }

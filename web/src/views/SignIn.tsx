@@ -1,10 +1,12 @@
+import { ArrowRight } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { calls } from '../api/calls';
 import { useResource } from '../api/hooks';
-import { Button, Mascot } from '../brand';
+import { Mascot, Wordmark } from '../brand';
 import { Loading } from '../components/Loading';
-import { Page } from '../components/Page';
+import { Notice } from '../components/Notice';
+import { useTitle } from '../components/Page';
 
 export function providerLabel(id: string, kind: string): string {
   return kind === 'github' ? 'GitHub' : id;
@@ -54,55 +56,75 @@ export function refusalOf(hash: string): SignInRefusal | null {
 }
 
 /** The sign-in. It lists the providers the server is set up with and links to the first step of each. */
-export function SignInPanel({ refusal = null }: { refusal?: SignInRefusal | null }) {
+export function SignInPanel({ refusal = null, inCanvas = false }: { refusal?: SignInRefusal | null; inCanvas?: boolean }) {
   const providers = useResource((signal) => calls.providers(signal), [], { session: false });
-  return (
-    <div className="signin">
-      <Mascot state="idle" size={64} label="" />
-      <h2 className="signin-title">Sign in to ipso</h2>
-      <p className="signin-text">Use the account your organization set up for ipso.</p>
-      {refusal ? (
-        <p className="signin-text" role="alert">
-          {refusal.words}
-          {refusal.issuer !== null ? (
-            <>
-              {' '}
-              Issuer: <span className="mono">{refusal.issuer}</span>.
-            </>
-          ) : null}
-          {refusal.subject !== null ? (
-            <>
-              {' '}
-              Subject: <span className="mono">{refusal.subject}</span>.
-            </>
-          ) : null}
-        </p>
-      ) : null}
-      {providers.status === 'loading' ? <Loading what="sign-in options" /> : null}
-      {providers.status === 'error' ? (
-        <p className="signin-text" role="alert">
-          {providers.error.status === 404 ? 'Sign-in is not configured on this server.' : 'The sign-in options did not load. Reload the page to try again.'}
-        </p>
-      ) : null}
-      {providers.status === 'ready' && providers.data.providers.length === 0 ? (
-        <p className="signin-text" role="alert">
-          Sign-in is not configured on this server.
-        </p>
-      ) : null}
-      {providers.status === 'ready' ? (
-        <div className="signin-actions">
-          {providers.data.providers.map((provider, index) => (
-            <Button key={provider.id} href={`/auth/login/${encodeURIComponent(provider.id)}`} variant={index === 0 ? 'primary' : 'secondary'}>
-              Sign in with {providerLabel(provider.id, provider.kind)}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+
+  const content = (
+    <>
+      <div className="p-auth-brand">
+        <Wordmark height={32} label="ipso" />
+        <Mascot state="idle" size={44} label="" />
+      </div>
+      <section className="p-auth-card" aria-labelledby="signin-title">
+        <h2 id="signin-title" className="p-auth-title">
+          Sign in to ipso
+        </h2>
+        <p className="p-auth-lead">Use the account your organization set up for ipso.</p>
+        {refusal ? (
+          <Notice tone="error">
+            <p>
+              {refusal.words}
+              {refusal.issuer !== null ? (
+                <>
+                  {' '}
+                  Issuer: <span className="mono">{refusal.issuer}</span>.
+                </>
+              ) : null}
+              {refusal.subject !== null ? (
+                <>
+                  {' '}
+                  Subject: <span className="mono">{refusal.subject}</span>.
+                </>
+              ) : null}
+            </p>
+          </Notice>
+        ) : null}
+        {providers.status === 'loading' ? <Loading what="sign-in options" variant="stack" rows={2} /> : null}
+        {providers.status === 'error' ? (
+          <Notice tone="error">
+            <p>{providers.error.status === 404 ? 'Sign-in is not configured on this server.' : 'The sign-in options did not load. Reload the page to try again.'}</p>
+          </Notice>
+        ) : null}
+        {providers.status === 'ready' && providers.data.providers.length === 0 ? (
+          <Notice tone="error">
+            <p>Sign-in is not configured on this server.</p>
+          </Notice>
+        ) : null}
+        {providers.status === 'ready' && providers.data.providers.length > 0 ? (
+          <ul className="p-auth-list">
+            {providers.data.providers.map((provider, index) => (
+              <li key={provider.id}>
+                <a
+                  href={`/auth/login/${encodeURIComponent(provider.id)}`}
+                  className={index === 0 ? 'p-auth-option p-auth-option-primary' : 'p-auth-option'}
+                >
+                  <span>Sign in with {providerLabel(provider.id, provider.kind)}</span>
+                  <ArrowRight size={16} weight="regular" aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
+    </>
   );
+
+  if (inCanvas) return content;
+  return <div className="p-auth-shell">{content}</div>;
 }
 
 export function SignInView() {
+  useTitle('Sign in');
   // Read once, then drop the fragment, so a refresh or a copied address does not keep the subject.
   const [refusal] = useState(() => refusalOf(window.location.hash));
   useEffect(() => {
@@ -111,8 +133,9 @@ export function SignInView() {
     }
   }, []);
   return (
-    <Page title="Sign in">
-      <SignInPanel refusal={refusal} />
-    </Page>
+    <>
+      <h1 className="p-sr-only">Sign in</h1>
+      <SignInPanel refusal={refusal} inCanvas />
+    </>
   );
 }

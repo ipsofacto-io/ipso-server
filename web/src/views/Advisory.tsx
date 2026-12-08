@@ -1,10 +1,11 @@
+import { Funnel, X } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { calls } from '../api/calls';
 import { usePages } from '../api/hooks';
 import type { AdvisoryVerdict } from '../api/types';
-import { Button, TextField } from '../brand';
+import { TextField } from '../brand';
 import { AdvisoryVerdictsList } from '../components/AdvisoryVerdictsList';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorNotice } from '../components/ErrorNotice';
@@ -98,46 +99,57 @@ export function AdvisoryView() {
       title="Advisory verdicts"
       intro="AI-generated pull request feedback from llm-advisory checks. These verdicts are advisory only and never block a merge or count toward compliance."
     >
-      <form className="form-row" onSubmit={applyFilters} role="search" aria-label="Filter advisory verdicts" noValidate>
-        <TextField
-          label="Repository"
-          mono
-          placeholder="owner/name"
-          value={repoInput}
-          onChange={(event) => setRepoInput(event.target.value)}
-        />
-        <TextField
-          label="Pull request"
-          mono
-          inputMode="numeric"
-          placeholder="42"
-          value={pullInput}
-          error={pullError}
-          onChange={(event) => setPullInput(event.target.value)}
-        />
-        <SelectField
-          label="Assessment"
-          value={assessmentInput}
-          onChange={(event) => setAssessmentInput(parseAssessment(event.target.value))}
-        >
-          <option value="">All assessments</option>
-          <option value="deviates">Deviates</option>
-          <option value="complies">Complies</option>
-          <option value="unclear">Unclear</option>
-        </SelectField>
-        <div className="form-actions">
-          <Button type="submit" variant="secondary" size="sm">
-            Filter
-          </Button>
-          {hasFilters ? (
-            <Button type="button" variant="quiet" size="sm" onClick={clearFilters}>
-              Clear
-            </Button>
+      <form className="p-audit-params p-toolbar" onSubmit={applyFilters} role="search" aria-label="Filter advisory verdicts" noValidate>
+        <div className="p-form-grid">
+          <TextField
+            label="Repository"
+            mono
+            placeholder="owner/name"
+            value={repoInput}
+            onChange={(event) => setRepoInput(event.target.value)}
+          />
+          <TextField
+            label="Pull request"
+            mono
+            inputMode="numeric"
+            placeholder="42"
+            value={pullInput}
+            error={pullError}
+            onChange={(event) => setPullInput(event.target.value)}
+          />
+          <SelectField
+            label="Assessment"
+            value={assessmentInput}
+            onChange={(event) => setAssessmentInput(parseAssessment(event.target.value))}
+          >
+            <option value="">All assessments</option>
+            <option value="deviates">Deviates</option>
+            <option value="complies">Complies</option>
+            <option value="unclear">Unclear</option>
+          </SelectField>
+        </div>
+        <div className="p-toolbar-row">
+          <div className="p-toolbar-group">
+            <button type="submit" className="p-btn p-btn-secondary p-btn-sm">
+              <Funnel size={16} weight="regular" aria-hidden="true" />
+              <span>Filter</span>
+            </button>
+            {hasFilters ? (
+              <button type="button" className="p-btn p-btn-ghost p-btn-sm" onClick={clearFilters}>
+                <X size={16} weight="regular" aria-hidden="true" />
+                <span>Clear</span>
+              </button>
+            ) : null}
+          </div>
+          {pages.status === 'ready' ? (
+            <span className="p-toolbar-meta">
+              {pages.items.length === 1 ? '1 verdict loaded' : `${pages.items.length} verdicts loaded`}
+            </span>
           ) : null}
         </div>
       </form>
 
-      {pages.status === 'loading' ? <Loading what="advisory verdicts" /> : null}
+      {pages.status === 'loading' ? <Loading what="advisory verdicts" variant="stack" /> : null}
       {pages.status === 'error' && pages.error ? <ErrorNotice error={pages.error} onRetry={pages.reload} /> : null}
       {pages.status === 'ready' && pages.items.length === 0 ? (
         <EmptyState title="No advisory verdicts match.">

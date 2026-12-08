@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { ArrowLeft, Plus, Sparkle, Trash } from '@phosphor-icons/react';
+import { useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { calls } from '../api/calls';
 import { useResource, useWrite } from '../api/hooks';
 import type { CandidateCheck, CandidatePremise, CreateHumanProposalRequest, VerifiabilityDiagnosis } from '../api/types';
-import { Button, TextField } from '../brand';
 import { ErrorNotice } from '../components/ErrorNotice';
+import { LinkButton } from '../components/LinkButton';
 import { Loading } from '../components/Loading';
 import { ModelLabel } from '../components/ModelLabel';
 import { Notice } from '../components/Notice';
@@ -99,9 +100,104 @@ function parseCandidateLLMSpec(raw: string | undefined): { rubric: string; fixtu
   }
 }
 
+function PortalInputField({
+  label,
+  value,
+  onChange,
+  hint,
+  error,
+  mono = false,
+  type = 'text',
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange(value: string): void;
+  hint?: string;
+  error?: string;
+  mono?: boolean;
+  type?: string;
+  placeholder?: string;
+}) {
+  const id = useId();
+  const describedBy = error ? `${id}-err` : hint ? `${id}-hint` : undefined;
+  return (
+    <div className={error ? 'p-field p-field-invalid' : 'p-field'}>
+      <label className="p-field-label" htmlFor={id}>
+        {label}
+      </label>
+      <input
+        id={id}
+        type={type}
+        className={mono ? 'p-input p-input-mono' : 'p-input'}
+        value={value}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? (
+        <div id={`${id}-err`} className="p-field-error">
+          {error}
+        </div>
+      ) : hint ? (
+        <div id={`${id}-hint`} className="p-field-hint">
+          {hint}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PortalTextareaField({
+  label,
+  value,
+  onChange,
+  hint,
+  error,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange(value: string): void;
+  hint?: string;
+  error?: string;
+  placeholder?: string;
+}) {
+  const id = useId();
+  const describedBy = error ? `${id}-err` : hint ? `${id}-hint` : undefined;
+  return (
+    <div className={error ? 'p-field p-field-invalid' : 'p-field'}>
+      <label className="p-field-label" htmlFor={id}>
+        {label}
+      </label>
+      <textarea
+        id={id}
+        className="p-textarea"
+        value={value}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? (
+        <div id={`${id}-err`} className="p-field-error">
+          {error}
+        </div>
+      ) : hint ? (
+        <div id={`${id}-hint`} className="p-field-hint">
+          {hint}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function NewDecisionView() {
   const scopes = useResource((signal) => scopesForLabels(signal), []);
-  const analyze = useWrite((req: { title: string; statement: string; context?: string }) => calls.analyzeVerifiability(req));
+  const analyze = useWrite((req: { title: string; statement: string; context?: string }) =>
+    calls.analyzeVerifiability(req),
+  );
   const submitProposal = useWrite((req: CreateHumanProposalRequest) => calls.createHumanProposal(req));
 
   const start = today();
@@ -287,10 +383,18 @@ export function NewDecisionView() {
     <Page
       title="New decision"
       intro="Write a decision, check whether its wording can be verified automatically, attach optional premises or checks, and submit it as a tracked proposal."
-      actions={<Link to="/decisions">All decisions</Link>}
+      actions={
+        <LinkButton to="/decisions" variant="ghost" size="sm">
+          <ArrowLeft size={16} weight="regular" aria-hidden="true" />
+          All decisions
+        </LinkButton>
+      }
     >
       {created ? (
-        <Notice tone="info" title={created.status === 'approved' ? 'Decision approved and recorded.' : 'Proposal submitted for review.'}>
+        <Notice
+          tone="info"
+          title={created.status === 'approved' ? 'Decision approved and recorded.' : 'Proposal submitted for review.'}
+        >
           {created.decisionId ? (
             <p>
               Recorded in the registry. <Link to={decisionPath(created.decisionId)}>Open the decision</Link>.
@@ -301,113 +405,184 @@ export function NewDecisionView() {
         </Notice>
       ) : null}
 
-      <form className="stack" onSubmit={onSubmit} noValidate aria-label="Define a decision">
-        <fieldset className="fieldset" disabled={busy}>
-          <legend className="ip-label">Statement and ownership</legend>
-          <div className="form-row">
-            <TextField label="Title" value={title} onChange={(e) => setTitle(e.target.value)} hint="Short imperative summary of what was decided." />
-            <TextField label="Owner" mono value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="team:security" hint="The team accountable for this decision." />
+      <form className="p-form" onSubmit={onSubmit} noValidate aria-label="Define a decision">
+        <fieldset className="p-form-section" disabled={busy}>
+          <legend className="p-form-legend">Identity and statement</legend>
+          <div className="p-form-grid">
+            <PortalInputField
+              label="Title"
+              value={title}
+              onChange={setTitle}
+              hint="Short imperative summary of what was decided."
+            />
+            <PortalInputField
+              label="Owner"
+              mono
+              value={owner}
+              onChange={setOwner}
+              placeholder="team:security"
+              hint="The team accountable for this decision."
+            />
           </div>
-          <TextField
+          <PortalTextareaField
             label="Decision statement"
             value={statement}
-            onChange={(e) => setStatement(e.target.value)}
+            onChange={setStatement}
             hint="State concrete invariants rather than vague preferences so automated checks can verify compliance."
           />
-          <TextField
+          <PortalTextareaField
             label="Context"
             value={context}
-            onChange={(e) => setContext(e.target.value)}
+            onChange={setContext}
             hint="Optional background, constraints, and alternatives considered."
           />
-          <div className="form-row">
-            <SelectField label="Criticality" value={criticality} onChange={(e) => setCriticality(e.target.value as Criticality)}>
+          <div className="p-form-actions">
+            <button
+              type="button"
+              className="p-btn p-btn-secondary p-btn-sm"
+              onClick={() => void onAnalyze()}
+              disabled={busy}
+            >
+              <Sparkle size={16} weight="regular" aria-hidden="true" />
+              {analyze.status === 'sending' ? 'Checking verifiability' : 'Check verifiability'}
+            </button>
+            <button type="button" className="p-btn p-btn-ghost p-btn-sm" onClick={addBlankLLMCheck} disabled={busy}>
+              <Plus size={16} weight="regular" aria-hidden="true" />
+              Add engine llm check
+            </button>
+          </div>
+
+          {analyze.status === 'failed' ? <ErrorNotice error={analyze.error} /> : null}
+
+          {diagnosis ? (
+            <section className="p-verifiability-panel" aria-label="Verifiability analysis">
+              <div className="p-section-head">
+                <h2 className="p-section-title">{`Verifiability: ${diagnosis.classification}`}</h2>
+              </div>
+              <p>{diagnosis.summary}</p>
+              {diagnosis.ai_generated && diagnosis.model_id ? (
+                <dl className="p-ledger">
+                  <ModelLabel modelID={diagnosis.model_id} promptVersion={diagnosis.prompt_version} />
+                </dl>
+              ) : null}
+              {diagnosis.suggestions.length > 0 ? (
+                <div className="p-stack-sm">
+                  <h3 className="p-field-label">Suggestions</h3>
+                  <ul className="plain">
+                    {diagnosis.suggestions.map((s) => (
+                      <li key={s}>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {diagnosis.candidate_checks.length > 0 ? (
+                <div className="p-stack-sm">
+                  <h3 className="p-field-label">Suggested checks</h3>
+                  <ul className="p-record-list">
+                    {diagnosis.candidate_checks.map((candidate, idx) => (
+                      <li key={`${candidate.engine}-${idx}`} className="p-record-row">
+                        <div className="p-record-main">
+                          <span className="mono">{`${candidate.engine} (${candidate.target ?? 'default'})`}</span>
+                          {candidate.rationale ? <span className="p-record-meta">{candidate.rationale}</span> : null}
+                        </div>
+                        <button
+                          type="button"
+                          className="p-btn p-btn-secondary p-btn-sm"
+                          onClick={() => adoptCandidateCheck(candidate)}
+                        >
+                          {`Use ${candidate.engine} check`}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {diagnosis.candidate_premises.length > 0 ? (
+                <div className="p-stack-sm">
+                  <h3 className="p-field-label">Suggested premises</h3>
+                  <ul className="p-record-list">
+                    {diagnosis.candidate_premises.map((premise) => (
+                      <li key={premise.id} className="p-record-row">
+                        <div className="p-record-main">
+                          <span>{premise.statement}</span>
+                          <span className="p-record-meta mono">{premise.id}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="p-btn p-btn-secondary p-btn-sm"
+                          onClick={() => adoptCandidatePremise(premise)}
+                        >
+                          {`Use premise ${premise.id}`}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+        </fieldset>
+
+        <fieldset className="p-form-section" disabled={busy}>
+          <legend className="p-form-legend">Scope and timing</legend>
+          <div className="p-form-grid">
+            <SelectField
+              label="Criticality"
+              value={criticality}
+              onChange={(event) => setCriticality(event.target.value as Criticality)}
+            >
               {CRITICALITIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
             </SelectField>
-            <TextField label="Review by" type="date" value={reviewBy} onChange={(e) => setReviewBy(e.target.value)} hint="Date when the decision must be reviewed." />
-          </div>
-          <div className="actions">
-            <Button type="button" variant="secondary" size="sm" onClick={() => void onAnalyze()} disabled={busy}>
-              {analyze.status === 'sending' ? 'Checking verifiability' : 'Check verifiability'}
-            </Button>
-            <Button type="button" variant="quiet" size="sm" onClick={addBlankLLMCheck} disabled={busy}>
-              Add engine llm check
-            </Button>
+            <PortalInputField
+              label="Review by"
+              type="date"
+              value={reviewBy}
+              onChange={setReviewBy}
+              hint="Date when the decision must be reviewed."
+            />
           </div>
         </fieldset>
 
-        {analyze.status === 'failed' ? <ErrorNotice error={analyze.error} /> : null}
-
-        {diagnosis ? (
-          <section className="card" aria-label="Verifiability analysis">
-            <header className="card-head">
-              <h3 className="card-title">{`Verifiability: ${diagnosis.classification}`}</h3>
-            </header>
-            <p>{diagnosis.summary}</p>
-            {diagnosis.ai_generated && diagnosis.model_id ? (
-              <dl className="meta">
-                <ModelLabel modelID={diagnosis.model_id} promptVersion={diagnosis.prompt_version} />
-              </dl>
-            ) : null}
-            {diagnosis.suggestions.length > 0 ? (
-              <div>
-                <h4 className="ip-label">Suggestions</h4>
-                <ul className="plain">
-                  {diagnosis.suggestions.map((s) => (
-                    <li key={s}>{s}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {diagnosis.candidate_checks.length > 0 ? (
-              <div>
-                <h4 className="ip-label">Suggested checks</h4>
-                <ul className="plain">
-                  {diagnosis.candidate_checks.map((candidate, idx) => (
-                    <li key={`${candidate.engine}-${idx}`}>
-                      <span className="mono">{`${candidate.engine} (${candidate.target ?? 'default'})`}</span>
-                      {candidate.rationale ? ` - ${candidate.rationale} ` : ' '}
-                      <Button type="button" variant="secondary" size="sm" onClick={() => adoptCandidateCheck(candidate)}>
-                        {`Use ${candidate.engine} check`}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {diagnosis.candidate_premises.length > 0 ? (
-              <div>
-                <h4 className="ip-label">Suggested premises</h4>
-                <ul className="plain">
-                  {diagnosis.candidate_premises.map((premise) => (
-                    <li key={premise.id}>
-                      <span>{`${premise.statement} (${premise.id}) `}</span>
-                      <Button type="button" variant="secondary" size="sm" onClick={() => adoptCandidatePremise(premise)}>
-                        {`Use premise ${premise.id}`}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </section>
+        {scopes.status === 'loading' ? <Loading what="scopes" variant="stack" /> : null}
+        {scopes.status === 'error' ? <ErrorNotice error={scopes.error} onRetry={scopes.reload} /> : null}
+        {scopes.status === 'ready' ? (
+          <ScopePicker
+            legend="Scopes"
+            hint="Select every organization, service, repository, or environment where this decision applies."
+            scopes={scopes.data}
+            selected={pickedScopes}
+            onChange={setPickedScopes}
+          />
         ) : null}
 
-        {checks.length > 0 ? (
-          <section className="card" aria-label="Configured checks">
-            <h3 className="card-title">Checks</h3>
+        {checks.length > 0 || premises.length > 0 ? (
+          <fieldset className="p-form-section" disabled={busy}>
+            <legend className="p-form-legend">Checks and premises</legend>
+
             {checks.map((ch, idx) => (
-              <div key={idx} className="stack">
-                <div className="form-row">
+              <div key={idx} className="p-inline-editor">
+                <div className="p-toolbar-row">
+                  <span className="p-field-label">{`Check ${idx + 1}`}</span>
+                  <button
+                    type="button"
+                    className="p-btn p-btn-ghost p-btn-sm"
+                    onClick={() => setChecks((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    <Trash size={14} weight="regular" aria-hidden="true" />
+                    {`Remove check ${idx + 1}`}
+                  </button>
+                </div>
+
+                <div className="p-form-grid">
                   <SelectField
                     label={`Check ${idx + 1} engine`}
                     value={ch.engine}
-                    onChange={(e) => {
-                      const next = e.target.value as DraftCheckRow['engine'];
+                    onChange={(event) => {
+                      const next = event.target.value as DraftCheckRow['engine'];
                       setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, engine: next } : row)));
                     }}
                   >
@@ -420,8 +595,8 @@ export function NewDecisionView() {
                   <SelectField
                     label={`Check ${idx + 1} mode`}
                     value={ch.mode}
-                    onChange={(e) => {
-                      const next = e.target.value as DraftCheckRow['mode'];
+                    onChange={(event) => {
+                      const next = event.target.value as DraftCheckRow['mode'];
                       setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, mode: next } : row)));
                     }}
                   >
@@ -429,40 +604,47 @@ export function NewDecisionView() {
                     <option value="warn">warn</option>
                     <option value="advise">advise</option>
                   </SelectField>
-                  <TextField
+                  <PortalInputField
                     label={`Check ${idx + 1} target`}
                     mono
                     value={ch.target}
-                    onChange={(e) => setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, target: e.target.value } : row)))}
+                    onChange={(val) =>
+                      setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, target: val } : row)))
+                    }
                   />
-                  <TextField
+                  <PortalInputField
                     label={`Check ${idx + 1} max age days`}
                     mono
                     value={ch.maxAgeDays}
-                    onChange={(e) => setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, maxAgeDays: e.target.value } : row)))}
+                    onChange={(val) =>
+                      setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, maxAgeDays: val } : row)))
+                    }
                   />
                 </div>
+
                 {ch.engine === 'llm' ? (
-                  <div className="stack">
-                    <TextField
+                  <div className="p-stack-md">
+                    <PortalInputField
                       label={`Check ${idx + 1} rubric`}
                       value={ch.rubric}
-                      onChange={(e) => setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, rubric: e.target.value } : row)))}
+                      onChange={(val) =>
+                        setChecks((prev) => prev.map((row, i) => (i === idx ? { ...row, rubric: val } : row)))
+                      }
                       hint="Authoritative rubric evaluated with verbatim quote verification. Blocking mode requires allow and deny fixtures."
                     />
                     {ch.fixtures.map((fx, fxIdx) => (
-                      <div key={fxIdx} className="form-row">
-                        <TextField
+                      <div key={fxIdx} className="p-form-grid">
+                        <PortalInputField
                           label={`Check ${idx + 1} fixture ${fxIdx + 1} name`}
                           mono
                           value={fx.name}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setChecks((prev) =>
                               prev.map((row, i) =>
                                 i === idx
                                   ? {
                                       ...row,
-                                      fixtures: row.fixtures.map((f, j) => (j === fxIdx ? { ...f, name: e.target.value } : f)),
+                                      fixtures: row.fixtures.map((f, j) => (j === fxIdx ? { ...f, name: val } : f)),
                                     }
                                   : row,
                               ),
@@ -472,8 +654,8 @@ export function NewDecisionView() {
                         <SelectField
                           label={`Check ${idx + 1} fixture ${fxIdx + 1} expect`}
                           value={fx.expect}
-                          onChange={(e) => {
-                            const exp = e.target.value as 'allow' | 'deny';
+                          onChange={(event) => {
+                            const exp = event.target.value as 'allow' | 'deny';
                             setChecks((prev) =>
                               prev.map((row, i) =>
                                 i === idx
@@ -489,17 +671,17 @@ export function NewDecisionView() {
                           <option value="allow">allow</option>
                           <option value="deny">deny</option>
                         </SelectField>
-                        <TextField
+                        <PortalInputField
                           label={`Check ${idx + 1} fixture ${fxIdx + 1} input`}
                           mono
                           value={fx.input}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setChecks((prev) =>
                               prev.map((row, i) =>
                                 i === idx
                                   ? {
                                       ...row,
-                                      fixtures: row.fixtures.map((f, j) => (j === fxIdx ? { ...f, input: e.target.value } : f)),
+                                      fixtures: row.fixtures.map((f, j) => (j === fxIdx ? { ...f, input: val } : f)),
                                     }
                                   : row,
                               ),
@@ -510,49 +692,67 @@ export function NewDecisionView() {
                     ))}
                   </div>
                 ) : null}
-                <div>
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    size="sm"
-                    onClick={() => setChecks((prev) => prev.filter((_, i) => i !== idx))}
-                  >
-                    {`Remove check ${idx + 1}`}
-                  </Button>
-                </div>
               </div>
             ))}
-          </section>
+
+            {premises.length > 0 ? (
+              <ul className="p-record-list">
+                {premises.map((premise) => (
+                  <li key={premise.id} className="p-record-row">
+                    <div className="p-record-main">
+                      <span>{premise.statement}</span>
+                      <span className="p-record-meta mono">{`${premise.id}, every ${premise.every} days`}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="p-btn p-btn-ghost p-btn-sm"
+                      onClick={() => setPremises((prev) => prev.filter((item) => item.id !== premise.id))}
+                    >
+                      <Trash size={14} weight="regular" aria-hidden="true" />
+                      {`Remove premise ${premise.id}`}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </fieldset>
         ) : null}
 
-        {scopes.status === 'loading' ? <Loading what="scopes" /> : null}
-        {scopes.status === 'error' ? <ErrorNotice error={scopes.error} onRetry={scopes.reload} /> : null}
-        {scopes.status === 'ready' ? (
-          <ScopePicker
-            legend="Scopes"
-            hint="Select every organization, service, repository, or environment where this decision applies."
-            scopes={scopes.data}
-            selected={pickedScopes}
-            onChange={setPickedScopes}
+        <label className="p-checkbox-row">
+          <input
+            type="checkbox"
+            checked={approveNow}
+            onChange={(event) => setApproveNow(event.target.checked)}
+            disabled={busy}
           />
-        ) : null}
-
-        <label className="checkbox-row">
-          <input type="checkbox" checked={approveNow} onChange={(e) => setApproveNow(e.target.checked)} disabled={busy} />
           <span>Approve and record immediately (requires decision approval permission on all selected scopes)</span>
         </label>
 
         {formError ? (
-          <p role="alert" className="error-text">
-            {formError}
-          </p>
+          <Notice tone="error">
+            <p>{formError}</p>
+          </Notice>
         ) : null}
         {submitProposal.status === 'failed' ? <ErrorNotice error={submitProposal.error} /> : null}
 
-        <div className="actions">
-          <Button type="submit" variant="primary" disabled={busy || scopes.status !== 'ready'}>
-            {submitProposal.status === 'sending' ? 'Saving' : approveNow ? 'Approve and record decision' : 'Submit proposal'}
-          </Button>
+        <div className="p-form-actions">
+          <LinkButton to="/decisions" variant="ghost">
+            <ArrowLeft size={16} weight="regular" aria-hidden="true" />
+            Cancel
+          </LinkButton>
+          <div className="p-form-actions-right">
+            <button
+              type="submit"
+              className="p-btn p-btn-primary"
+              disabled={busy || scopes.status !== 'ready'}
+            >
+              {submitProposal.status === 'sending'
+                ? 'Saving'
+                : approveNow
+                  ? 'Approve and record decision'
+                  : 'Submit proposal'}
+            </button>
+          </div>
         </div>
       </form>
     </Page>

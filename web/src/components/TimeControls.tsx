@@ -1,3 +1,4 @@
+import { Clock } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 
@@ -46,28 +47,34 @@ export function TimeControls({ valid, known }: { valid?: string; known?: string 
 
   const shown = `${valid ? formatTime(valid) : 'now'}, as known ${known ? formatTime(known) : 'now'}`;
   return (
-    <details className="times" open={Boolean(valid || known)}>
+    <details className="p-temporal-bar" open={Boolean(valid || known)}>
       <summary>
-        <span className="ip-label">As of</span> <span className="mono">{shown}</span>
+        <Clock size={15} weight="regular" aria-hidden="true" />
+        <span className="p-temporal-label">As of</span>
+        <span className="mono">{shown}</span>
       </summary>
       <form className="form-row" onSubmit={apply}>
-        <TextField
-          label="In force at (UTC)"
-          type="datetime-local"
-          mono
-          value={validField}
-          onChange={(event) => setValidField(event.target.value)}
-          hint="The time the decision applies to."
-        />
-        <TextField
-          label="Known at (UTC)"
-          type="datetime-local"
-          mono
-          value={knownField}
-          onChange={(event) => setKnownField(event.target.value)}
-          hint="The time the registry knew it."
-        />
-        <div className="form-actions">
+        <div className="p-temporal-field">
+          <TextField
+            label="In force at (UTC)"
+            type="datetime-local"
+            mono
+            value={validField}
+            onChange={(event) => setValidField(event.target.value)}
+            hint="The time the decision applies to."
+          />
+        </div>
+        <div className="p-temporal-field">
+          <TextField
+            label="Known at (UTC)"
+            type="datetime-local"
+            mono
+            value={knownField}
+            onChange={(event) => setKnownField(event.target.value)}
+            hint="The time the registry knew it."
+          />
+        </div>
+        <div className="p-form-actions">
           <Button type="submit" variant="secondary" size="sm">
             Apply
           </Button>

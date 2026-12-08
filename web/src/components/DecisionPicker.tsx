@@ -50,7 +50,14 @@ export function DecisionPicker({
   const sorted = [...decisions].sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
   const known = value === '' || sorted.some((decision) => decision.id === value);
   return (
-    <SelectField label={label} hint={hint} error={error} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
+    <SelectField
+      label={label}
+      hint={hint}
+      error={error}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      disabled={disabled}
+    >
       <option value="">Pick a decision</option>
       {known ? null : <option value={value}>{`Decision ${shortId(value)}`}</option>}
       {sorted.map((decision) => (

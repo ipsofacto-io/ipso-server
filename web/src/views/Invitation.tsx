@@ -1,11 +1,13 @@
+import { ArrowRight } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { calls } from '../api/calls';
 import { toApiError } from '../api/client';
 import { useResource } from '../api/hooks';
-import { Button, Mascot } from '../brand';
+import { Mascot, Wordmark } from '../brand';
 import { Loading } from '../components/Loading';
-import { Page } from '../components/Page';
+import { Notice } from '../components/Notice';
+import { useTitle } from '../components/Page';
 import { goTo } from '../lib/navigate';
 import { providerLabel } from './SignIn';
 
@@ -48,7 +50,7 @@ function refusal(status: number, code: string, retryAfter: number | null): strin
  * with, the token goes to the server in a POST, and the browser is sent to the provider. The invitation is used at
  * the end of the sign-in, so a person who abandons it can try the link again until it expires.
  */
-export function InvitationPanel() {
+export function InvitationPanel({ inCanvas = false }: { inCanvas?: boolean }) {
   // The token is read once, before anything clears it. A person who reloads has no fragment left and is asked
   // for the link again, which is the price of keeping it out of the history.
   const [token] = useState(() => tokenOf(window.location.hash));
@@ -92,57 +94,76 @@ export function InvitationPanel() {
     }
   }
 
-  return (
-    <div className="signin">
-      <Mascot state="idle" size={64} label="" />
-      <h2 className="signin-title">You are invited to ipso</h2>
-      {token === null ? (
-        <p className="signin-text" role="alert">
-          This invitation link is not complete. Open the whole link again, or ask the person who invited you for a new one.
-        </p>
-      ) : (
-        <>
-          <p className="signin-text">Sign in with the account you want to use for ipso. Your first sign-in joins you to the organization that invited you.</p>
-          {providers.status === 'loading' ? <Loading what="sign-in options" /> : null}
-          {providers.status === 'error' ? (
-            <p className="signin-text" role="alert">
-              {providers.error.status === 404 ? 'Sign-in is not configured on this server.' : 'The sign-in options did not load. Reload the page to try again.'}
+  const content = (
+    <>
+      <div className="p-auth-brand">
+        <Wordmark height={32} label="ipso" />
+        <Mascot state="idle" size={44} label="" />
+      </div>
+      <section className="p-auth-card" aria-labelledby="invitation-title">
+        <h2 id="invitation-title" className="p-auth-title">
+          You are invited to ipso
+        </h2>
+        {token === null ? (
+          <Notice tone="error">
+            <p>This invitation link is not complete. Open the whole link again, or ask the person who invited you for a new one.</p>
+          </Notice>
+        ) : (
+          <>
+            <p className="p-auth-lead">
+              Sign in with the account you want to use for ipso. Your first sign-in joins you to the organization that invited you.
             </p>
-          ) : null}
-          {providers.status === 'ready' && providers.data.providers.length === 0 ? (
-            <p className="signin-text" role="alert">
-              Sign-in is not configured on this server.
-            </p>
-          ) : null}
-          {providers.status === 'ready' ? (
-            <div className="signin-actions">
-              {providers.data.providers.map((provider, index) => (
-                <Button
-                  key={provider.id}
-                  variant={index === 0 ? 'primary' : 'secondary'}
-                  disabled={starting !== null}
-                  onClick={() => void start(provider.id)}
-                >
-                  {starting === provider.id ? 'Opening the sign-in...' : `Sign in with ${providerLabel(provider.id, provider.kind)}`}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          {problem === null ? null : (
-            <p className="signin-text" role="alert">
-              {problem}
-            </p>
-          )}
-        </>
-      )}
-    </div>
+            {providers.status === 'loading' ? <Loading what="sign-in options" variant="stack" rows={2} /> : null}
+            {providers.status === 'error' ? (
+              <Notice tone="error">
+                <p>{providers.error.status === 404 ? 'Sign-in is not configured on this server.' : 'The sign-in options did not load. Reload the page to try again.'}</p>
+              </Notice>
+            ) : null}
+            {providers.status === 'ready' && providers.data.providers.length === 0 ? (
+              <Notice tone="error">
+                <p>Sign-in is not configured on this server.</p>
+              </Notice>
+            ) : null}
+            {providers.status === 'ready' && providers.data.providers.length > 0 ? (
+              <ul className="p-auth-list">
+                {providers.data.providers.map((provider, index) => (
+                  <li key={provider.id}>
+                    <button
+                      type="button"
+                      className={index === 0 ? 'p-btn p-btn-primary p-w-100' : 'p-auth-option'}
+                      disabled={starting !== null}
+                      onClick={() => void start(provider.id)}
+                    >
+                      <span>
+                        {starting === provider.id ? 'Opening the sign-in...' : `Sign in with ${providerLabel(provider.id, provider.kind)}`}
+                      </span>
+                      <ArrowRight size={16} weight="regular" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {problem !== null ? (
+              <Notice tone="error">
+                <p>{problem}</p>
+              </Notice>
+            ) : null}
+          </>
+        )}
+      </section>
+    </>
   );
+
+  if (inCanvas) return content;
+  return <div className="p-auth-shell">{content}</div>;
 }
 
 export function InvitationView() {
+  useTitle('Invitation');
   return (
-    <Page title="Invitation">
-      <InvitationPanel />
-    </Page>
+    <>
+      <h1 className="p-sr-only">Invitation</h1>
+      <InvitationPanel inCanvas />
+    </>
   );
 }
