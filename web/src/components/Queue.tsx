@@ -39,7 +39,11 @@ export function Queue<T extends { id: string }>({
   const read = useRef(onRead);
   read.current = onRead;
   useEffect(() => {
-    if (status !== 'loading') read.current?.(error);
+    if (status === 'ready') {
+      read.current?.(null);
+    } else if (status === 'error') {
+      read.current?.(error);
+    }
   }, [status, error]);
   const [notice, setNotice] = useState<Report | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);

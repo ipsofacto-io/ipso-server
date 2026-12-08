@@ -165,6 +165,42 @@ describe('the shell', () => {
     expect(await screen.findByRole('heading', { name: 'Record a waiver' })).toBeInTheDocument();
   });
 
+  it('hides admin destinations from the command palette when probes return 403 and shows them on 200', async () => {
+    const stub = stubFetch({
+      override: ({ url }) => {
+        if (url.startsWith('/v1/invitations') || url.startsWith('/v1/exports/current')) {
+          return { status: 403, headers: {}, body: { error: 'forbidden' } };
+        }
+        return undefined;
+      },
+    });
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    const first = renderApp('/decisions');
+    await waitFor(() => expect(stub.requests).toContain('GET /v1/invitations?limit=1'));
+    await waitFor(() => expect(stub.requests).toContain('GET /v1/exports/current'));
+    await user.click(screen.getByRole('button', { name: 'Quick navigation' }));
+    const refusedDialog = await screen.findByRole('dialog');
+    expect(refusedDialog).not.toHaveTextContent('Invitations');
+    expect(refusedDialog).not.toHaveTextContent('Export');
+    first.unmount();
+    vi.unstubAllGlobals();
+
+    stubFetch();
+    renderApp('/decisions');
+    await screen.findByRole('link', { name: 'Invitations' });
+    await screen.findByRole('link', { name: 'Export' });
+    await user.click(screen.getByRole('button', { name: 'Quick navigation' }));
+    const allowedDialog = await screen.findByRole('dialog');
+    expect(allowedDialog).toHaveTextContent('Invitations');
+    expect(allowedDialog).toHaveTextContent('Export');
+  });
+
+  it('handles malformed percent-encoded decision references in breadcrumbs without crashing', async () => {
+    stubFetch();
+    renderApp('/decisions/%E0%A4%A');
+    expect(await screen.findByRole('heading', { name: 'Decision' })).toBeInTheDocument();
+  });
+
   it('sends the root to the registry', async () => {
     stubFetch();
     renderApp('/');

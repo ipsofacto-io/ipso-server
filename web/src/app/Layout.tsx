@@ -84,11 +84,19 @@ interface Crumb {
   to?: string;
 }
 
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 function breadcrumbsFor(pathname: string): Crumb[] {
   if (pathname === '/' || pathname === '/decisions') return [{ label: 'Registry' }, { label: 'Decisions' }];
   if (pathname === '/decisions/new') return [{ label: 'Decisions', to: '/decisions' }, { label: 'New decision' }];
   if (pathname.startsWith('/decisions/')) {
-    const raw = decodeURIComponent(pathname.slice('/decisions/'.length));
+    const raw = safeDecode(pathname.slice('/decisions/'.length));
     const display = raw.length > 24 ? shortId(raw) : raw;
     return [{ label: 'Decisions', to: '/decisions' }, { label: display }];
   }

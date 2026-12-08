@@ -8,8 +8,8 @@ import { TableWrap } from './TableWrap';
 
 function criticalityClass(value: string | null): string {
   const normalized = value?.toLowerCase();
-  if (normalized === 'critical' || normalized === 'high') return 'p-tag p-tag-crit-high';
-  if (normalized === 'medium' || normalized === 'med') return 'p-tag p-tag-crit-med';
+  if (normalized === 'critical' || normalized === 'high' || normalized === 'blocking') return 'p-tag p-tag-crit-high';
+  if (normalized === 'medium' || normalized === 'med' || normalized === 'warning') return 'p-tag p-tag-crit-med';
   return 'p-tag p-tag-crit-low';
 }
 

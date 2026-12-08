@@ -1,6 +1,7 @@
 import { ArrowRight } from '@phosphor-icons/react';
 import { Link } from 'react-router';
 
+import { useApp } from '../app/AppContext';
 import { EmptyState } from '../components/EmptyState';
 import { LinkButton } from '../components/LinkButton';
 import { Page } from '../components/Page';
@@ -67,10 +68,20 @@ export const PAGES = SITEMAP_GROUPS.flatMap((group) => group.items);
 
 /** A second way to reach each page. The menu is the first (WCAG 2.4.5). */
 export function PagesView() {
+  const { canInvite, canExport } = useApp();
+  const visibleGroups = SITEMAP_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((entry) => {
+      if (entry.to === '/invitations') return canInvite === true;
+      if (entry.to === '/export') return canExport === true;
+      return true;
+    }),
+  })).filter((group) => group.items.length > 0);
+
   return (
     <Page title="All pages" intro="Every page of the app. A record, a waiver and a sign-in are opened from the page they belong to.">
       <div className="p-sitemap-grid">
-        {SITEMAP_GROUPS.map((group) => (
+        {visibleGroups.map((group) => (
           <section key={group.heading} className="p-sitemap-group" aria-labelledby={`sitemap-${group.heading.toLowerCase()}`}>
             <h2 id={`sitemap-${group.heading.toLowerCase()}`} className="p-section-title">
               {group.heading}
