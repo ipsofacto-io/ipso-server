@@ -113,6 +113,10 @@ Functional Source License, Version 1.1, Apache 2.0 future license (FSL-1.1-ALv2)
 
 Copyright 2026 Luca Bertelli.
 
+## Trademarks
+
+The ipso name and logo are not licensed under this repository's license. The [trademark and conformance policy](https://github.com/ipsofacto-io/.github/blob/main/TRADEMARKS.md) says how to use them and when software may be called EDR conformant.
+
 ## Contributing
 
 Follow the contributor guidelines in [ipsofacto-io/.github](https://github.com/ipsofacto-io/.github/blob/main/CONTRIBUTING.md).
