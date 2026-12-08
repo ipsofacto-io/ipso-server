@@ -1,3 +1,4 @@
+import { ArrowRight } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -5,9 +6,10 @@ import { calls } from '../api/calls';
 import { toApiError } from '../api/client';
 import { useResource } from '../api/hooks';
 import type { TenantChoice } from '../api/types';
-import { Button, Mascot } from '../brand';
+import { Mascot, Wordmark } from '../brand';
 import { Loading } from '../components/Loading';
-import { Page } from '../components/Page';
+import { Notice } from '../components/Notice';
+import { useTitle } from '../components/Page';
 import { goTo } from '../lib/navigate';
 
 /** Validates the redirect target returned by POST /auth/tenants for the active flow (ADR-0171). */
@@ -57,7 +59,7 @@ function tenantLabel(tenant: TenantChoice, nameCounts: Map<string, number>): str
  * person holds open human logins in two or more organizations (ADR-0171). Shared by browser and CLI
  * loopback PKCE sign-in.
  */
-export function ChooseTenantPanel() {
+export function ChooseTenantPanel({ inCanvas = false }: { inCanvas?: boolean }) {
   const navigate = useNavigate();
   const pending = useResource((signal) => calls.pendingTenants(signal), [], { session: false });
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -120,68 +122,96 @@ export function ChooseTenantPanel() {
     }
   }
 
-  return (
-    <div className="signin">
-      <Mascot state="idle" size={64} label="" />
-      <h2 className="signin-title">{isCLI ? 'Choose an organization for the CLI' : 'Choose an organization'}</h2>
-      {pending.status === 'loading' ? <Loading what="your organizations" /> : null}
-      {pending.status === 'error' ? (
-        <>
-          <p className="signin-text" role="alert">
-            {loadErrorWords(pending.error.status, pending.error.retryAfter)}
-          </p>
-          <div className="signin-actions">
-            <Button variant="primary" onClick={() => navigate('/signin', { replace: true })}>
-              Back to sign in
-            </Button>
-          </div>
-        </>
-      ) : null}
-      {pending.status === 'ready' ? (
-        <>
-          <p className="signin-text">
-            {isCLI
-              ? 'Your account belongs to more than one organization. Pick the one you want to sign in to with the ipso CLI.'
-              : 'Your account belongs to more than one organization. Pick the one you want to sign in to.'}
-          </p>
-          {problem !== null ? (
-            <p className="signin-text" role="alert">
-              {problem}
+  const content = (
+    <>
+      <div className="p-auth-brand">
+        <Wordmark height={32} label="ipso" />
+        <Mascot state="idle" size={44} label="" />
+      </div>
+      <section className="p-auth-card" aria-labelledby="choose-tenant-title">
+        <h2 id="choose-tenant-title" className="p-auth-title">
+          {isCLI ? 'Choose an organization for the CLI' : 'Choose an organization'}
+        </h2>
+        {pending.status === 'loading' ? <Loading what="your organizations" variant="stack" rows={3} /> : null}
+        {pending.status === 'error' ? (
+          <>
+            <Notice tone="error">
+              <p>{loadErrorWords(pending.error.status, pending.error.retryAfter)}</p>
+            </Notice>
+            <div className="p-auth-actions">
+              <button type="button" className="p-btn p-btn-primary" onClick={() => navigate('/signin', { replace: true })}>
+                Back to sign in
+              </button>
+            </div>
+          </>
+        ) : null}
+        {pending.status === 'ready' ? (
+          <>
+            <p className="p-auth-lead">
+              {isCLI
+                ? 'Your account belongs to more than one organization. Pick the one you want to sign in to with the ipso CLI.'
+                : 'Your account belongs to more than one organization. Pick the one you want to sign in to.'}
             </p>
-          ) : null}
-          {consumed ? (
-            <div className="signin-actions">
-              <Button variant="primary" onClick={() => navigate('/signin', { replace: true })}>
-                Start sign-in again
-              </Button>
-            </div>
-          ) : (
-            <div className="signin-actions">
-              {pending.data.tenants.map((tenant, index) => (
-                <Button
-                  key={tenant.id}
-                  variant={index === 0 ? 'primary' : 'secondary'}
-                  disabled={choosing !== null || canceling}
-                  onClick={() => void choose(tenant.id, pending.data.flow)}
-                >
-                  {choosing === tenant.id ? 'Signing in...' : tenantLabel(tenant, nameCounts)}
-                </Button>
-              ))}
-              <Button variant="quiet" disabled={choosing !== null || canceling} onClick={() => void cancel()}>
-                {canceling ? 'Canceling...' : 'Cancel'}
-              </Button>
-            </div>
-          )}
-        </>
-      ) : null}
-    </div>
+            {problem !== null ? (
+              <Notice tone="error">
+                <p>{problem}</p>
+              </Notice>
+            ) : null}
+            {consumed ? (
+              <div className="p-auth-actions">
+                <button type="button" className="p-btn p-btn-primary" onClick={() => navigate('/signin', { replace: true })}>
+                  Start sign-in again
+                </button>
+              </div>
+            ) : (
+              <>
+                <ul className="p-auth-list">
+                  {pending.data.tenants.map((tenant) => (
+                    <li key={tenant.id}>
+                      <button
+                        type="button"
+                        className="p-auth-option"
+                        disabled={choosing !== null || canceling}
+                        onClick={() => void choose(tenant.id, pending.data.flow)}
+                      >
+                        <span className="p-auth-option-main">
+                          <span className="p-auth-option-title">
+                            {choosing === tenant.id ? 'Signing in...' : tenantLabel(tenant, nameCounts)}
+                          </span>
+                        </span>
+                        <ArrowRight size={16} weight="regular" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="p-auth-actions">
+                  <button
+                    type="button"
+                    className="p-btn p-btn-ghost"
+                    disabled={choosing !== null || canceling}
+                    onClick={() => void cancel()}
+                  >
+                    {canceling ? 'Canceling...' : 'Cancel'}
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        ) : null}
+      </section>
+    </>
   );
+
+  if (inCanvas) return content;
+  return <div className="p-auth-shell">{content}</div>;
 }
 
 export function ChooseTenantView() {
+  useTitle('Choose an organization');
   return (
-    <Page title="Choose an organization">
-      <ChooseTenantPanel />
-    </Page>
+    <>
+      <h1 className="p-sr-only">Choose an organization</h1>
+      <ChooseTenantPanel inCanvas />
+    </>
   );
 }

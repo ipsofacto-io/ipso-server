@@ -57,10 +57,12 @@ export function Queue<T extends { id: string }>({
   }, [notice]);
   const headingId = `queue-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
   return (
-    <section className="queue" aria-labelledby={headingId}>
-      <h2 id={headingId} className="queue-title">
-        {title}
-      </h2>
+    <section className="p-section" aria-labelledby={headingId}>
+      <div className="p-section-head">
+        <h2 id={headingId} className="p-section-title">
+          {title}
+        </h2>
+      </div>
       <p className="muted">{intro}</p>
       {notice ? (
         <Notice ref={noticeRef} tabIndex={-1} className="queue-notice" tone={notice.tone} title={notice.title}>
@@ -68,13 +70,13 @@ export function Queue<T extends { id: string }>({
         </Notice>
       ) : null}
       {pages.status === 'ready' && head ? head(report) : null}
-      {pages.status === 'loading' ? <Loading what={title.toLowerCase()} /> : null}
+      {pages.status === 'loading' ? <Loading what={title.toLowerCase()} variant="stack" /> : null}
       {pages.status === 'error' && pages.error ? <ErrorNotice error={pages.error} /> : null}
       {pages.status === 'ready' && pages.items.length === 0 ? <p className="queue-empty">{empty}</p> : null}
       {pages.items.length > 0 ? (
-        <ul className="cards">
+        <ul className="p-queue-list">
           {pages.items.map((item) => (
-            <li key={item.id} className="card">
+            <li key={item.id} className="p-queue-item">
               {children(item, report)}
             </li>
           ))}

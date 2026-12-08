@@ -5,7 +5,7 @@
 export function ModelLabel({ modelID, promptVersion }: { modelID: string; promptVersion?: string }) {
   const detail = promptVersion ? `${modelID}, prompt ${promptVersion}` : modelID;
   return (
-    <div>
+    <div className="p-model-label">
       <dt>AI-generated</dt>
       <dd className="mono">{detail}</dd>
     </div>

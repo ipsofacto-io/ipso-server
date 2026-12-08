@@ -51,10 +51,10 @@ export function Confirm({
   }
 
   return (
-    <div ref={group} tabIndex={-1} className="review" role="group" aria-label={label}>
-      <p>{question}</p>
+    <div ref={group} tabIndex={-1} className="p-confirm-bar" role="group" aria-label={label}>
+      <p className="p-confirm-copy">{question}</p>
       {write.status === 'failed' ? <ErrorNotice error={write.error} /> : null}
-      <div className="actions">
+      <div className="p-confirm-actions">
         <Button variant={variant} size="sm" onClick={answer} disabled={write.status === 'sending'}>
           {write.status === 'sending' ? busy : button}
         </Button>

@@ -1,10 +1,11 @@
+import { Check, Copy, Trash, UserPlus } from '@phosphor-icons/react';
 import { useState, type FormEvent } from 'react';
 
 import { calls } from '../api/calls';
 import { useWrite } from '../api/hooks';
 import type { Invitation, InvitationRole } from '../api/types';
 import { useApp } from '../app/AppContext';
-import { Button, TextField } from '../brand';
+import { TextField } from '../brand';
 import { Confirm, useActionsFocus, type Report } from '../components/Confirm';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Notice } from '../components/Notice';
@@ -52,10 +53,13 @@ function LinkPanel({ link, onHide }: { link: Link; onHide(): void }) {
   }
 
   return (
-    <section className="card" aria-labelledby="invitation-link">
-      <h3 id="invitation-link" className="card-title">
-        {`Link for ${link.name}`}
-      </h3>
+    <section className="p-queue-item" aria-labelledby="invitation-link">
+      <div className="p-queue-head">
+        <h3 id="invitation-link" className="p-queue-title">
+          {`Link for ${link.name}`}
+        </h3>
+        <span className="p-tag">{roleLabel(link.role)}</span>
+      </div>
       <Notice title="This link is shown once.">
         <p>
           The server keeps no copy, so a link you lose is revoked and made again. Whoever opens it and signs in first becomes {link.name} with the role{' '}
@@ -72,15 +76,24 @@ function LinkPanel({ link, onHide }: { link: Link; onHide(): void }) {
         value={link.url}
         onFocus={(event) => event.currentTarget.select()}
       />
-      <div className="actions">
-        <Button variant="primary" onClick={() => void copy()}>
-          Copy the link
-        </Button>
-        <Button variant="quiet" onClick={onHide}>
+      <div className="p-form-actions">
+        <button type="button" className="p-btn p-btn-primary" onClick={() => void copy()}>
+          {copied === 'copied' ? (
+            <Check size={16} weight="regular" aria-hidden="true" />
+          ) : (
+            <Copy size={16} weight="regular" aria-hidden="true" />
+          )}
+          <span>Copy the link</span>
+        </button>
+        <button type="button" className="p-btn p-btn-ghost" onClick={onHide}>
           Hide the link
-        </Button>
+        </button>
       </div>
-      {copied === 'copied' ? <p className="muted" role="status">Copied.</p> : null}
+      {copied === 'copied' ? (
+        <p className="muted" role="status">
+          Copied.
+        </p>
+      ) : null}
       {copied === 'failed' ? (
         <p className="muted" role="alert">
           The browser did not allow the copy. Select the link in the field and copy it yourself.
@@ -116,40 +129,43 @@ function InviteForm({ report }: { report(report: Report): void }) {
   }
 
   return (
-    <>
+    <div className="p-stack-md">
       {link ? <LinkPanel link={link} onHide={() => setLink(null)} /> : null}
-      <form className="form" onSubmit={submit} noValidate aria-label="Invite a person">
-        <fieldset className="fieldset" disabled={sending}>
-          <legend className="ip-label">Invite a person</legend>
-          <TextField
-            label="Name"
-            autoComplete="off"
-            value={name}
-            error={tried && !check.ok ? check.error : undefined}
-            hint="What ipso calls the person. It does not have to match their account, and ipso keeps no email address."
-            onChange={(event) => setName(event.target.value)}
-          />
-          <SelectField
-            label="Role"
-            hint="The one role the person gets, over the whole tenant."
-            value={role}
-            onChange={(event) => setRole(event.target.value as InvitationRole)}
-          >
-            {INVITATION_ROLES.map((option) => (
-              <option key={option} value={option}>
-                {roleLabel(option)}
-              </option>
-            ))}
-          </SelectField>
+      <form className="p-form" onSubmit={submit} noValidate aria-label="Invite a person">
+        <fieldset className="p-form-section" disabled={sending}>
+          <legend className="p-form-legend">Invite a person</legend>
+          <div className="p-form-grid">
+            <TextField
+              label="Name"
+              autoComplete="off"
+              value={name}
+              error={tried && !check.ok ? check.error : undefined}
+              hint="What ipso calls the person. It does not have to match their account, and ipso keeps no email address."
+              onChange={(event) => setName(event.target.value)}
+            />
+            <SelectField
+              label="Role"
+              hint="The one role the person gets, over the whole tenant."
+              value={role}
+              onChange={(event) => setRole(event.target.value as InvitationRole)}
+            >
+              {INVITATION_ROLES.map((option) => (
+                <option key={option} value={option}>
+                  {roleLabel(option)}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <div className="p-form-actions">
+            <button type="submit" className="p-btn p-btn-primary" disabled={sending}>
+              <UserPlus size={16} weight="regular" aria-hidden="true" />
+              <span>{sending ? 'Inviting' : 'Invite the person'}</span>
+            </button>
+          </div>
         </fieldset>
-        <div className="actions">
-          <Button type="submit" variant="primary" disabled={sending}>
-            {sending ? 'Inviting' : 'Invite the person'}
-          </Button>
-        </div>
       </form>
       {write.status === 'failed' ? <ErrorNotice error={write.error} conflict={CREATE_CONFLICT} invalid={CREATE_INVALID} /> : null}
-    </>
+    </div>
   );
 }
 
@@ -180,10 +196,11 @@ function RevokeAction({ invitation, report }: { invitation: Invitation; report(r
     );
   }
   return (
-    <div className="actions" ref={actions}>
-      <Button variant="secondary" size="sm" aria-label={`Revoke ${name}`} onClick={() => setAsking(true)}>
-        Revoke
-      </Button>
+    <div className="p-queue-actions" ref={actions}>
+      <button type="button" className="p-btn p-btn-danger-outline p-btn-sm" aria-label={`Revoke ${name}`} onClick={() => setAsking(true)}>
+        <Trash size={16} weight="regular" aria-hidden="true" />
+        <span>Revoke</span>
+      </button>
     </div>
   );
 }
@@ -192,11 +209,11 @@ function OpenInvitation({ invitation, report }: { invitation: Invitation; report
   const end = expiry(invitation.expires_at, new Date());
   return (
     <>
-      <header className="card-head">
-        <h3 className="card-title">{invitation.name}</h3>
-        <span className="state-label">{roleLabel(invitation.role)}</span>
+      <header className="p-queue-head">
+        <h3 className="p-queue-title">{invitation.name}</h3>
+        <span className="p-tag">{roleLabel(invitation.role)}</span>
       </header>
-      <dl className="meta">
+      <dl className="p-queue-meta">
         <div>
           <dt>Made</dt>
           <dd className="mono">{formatTime(invitation.created_at)}</dd>

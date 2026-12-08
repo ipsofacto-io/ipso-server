@@ -1,10 +1,11 @@
+import { Check, X } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { calls } from '../api/calls';
 import { useResource, useWrite } from '../api/hooks';
 import type { ApprovalRequest, CheckApprovalRequest, ProposalRelations } from '../api/types';
-import { Button, TextField } from '../brand';
+import { TextField } from '../brand';
 import { Confirm, useActionsFocus, type Report } from '../components/Confirm';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Loading } from '../components/Loading';
@@ -63,17 +64,30 @@ export function ReviewActions({
   };
 
   if (mode === 'approve') {
-    return <ApproveForm queue={queue} id={id} title={title} payload={payload} sourceUrl={sourceUrl} relations={relations} report={report} onCancel={close} />;
+    return (
+      <ApproveForm
+        queue={queue}
+        id={id}
+        title={title}
+        payload={payload}
+        sourceUrl={sourceUrl}
+        relations={relations}
+        report={report}
+        onCancel={close}
+      />
+    );
   }
   if (mode === 'reject') return <RejectConfirm queue={queue} id={id} title={title} report={report} onCancel={close} />;
   return (
-    <div className="actions" ref={actions}>
-      <Button variant="primary" size="sm" aria-label={`Approve ${title}`} onClick={() => setMode('approve')}>
-        Approve
-      </Button>
-      <Button variant="secondary" size="sm" aria-label={`Reject ${title}`} onClick={() => setMode('reject')}>
-        Reject
-      </Button>
+    <div className="p-queue-actions" ref={actions}>
+      <button type="button" className="p-btn p-btn-primary p-btn-sm" aria-label={`Approve ${title}`} onClick={() => setMode('approve')}>
+        <Check size={16} weight="regular" aria-hidden="true" />
+        <span>Approve</span>
+      </button>
+      <button type="button" className="p-btn p-btn-danger-outline p-btn-sm" aria-label={`Reject ${title}`} onClick={() => setMode('reject')}>
+        <X size={16} weight="regular" aria-hidden="true" />
+        <span>Reject</span>
+      </button>
     </div>
   );
 }
@@ -169,23 +183,23 @@ function ApproveForm({
 
   const sending = write.status === 'sending';
   return (
-    <form ref={root} className="review" onSubmit={submit} noValidate aria-label={`Approve ${draftName}`}>
+    <form ref={root} className="p-inline-editor" onSubmit={submit} noValidate aria-label={`Approve ${draftName}`}>
       <p className="muted">Approving records this draft as a decision that starts on the date below. Read it, then fill in what the draft does not say.</p>
       {defaults.statement ? (
-        <div>
-          <h4 className="ip-label">Statement</h4>
-          <p className="statement">{defaults.statement}</p>
+        <div className="p-stack-sm">
+          <h4 className="p-field-label">Statement</h4>
+          <p className="p-statement-block">{defaults.statement}</p>
         </div>
       ) : null}
       {defaults.rationale ? (
-        <div>
-          <h4 className="ip-label">Rationale</h4>
-          <p className="statement">{defaults.rationale}</p>
+        <div className="p-stack-sm">
+          <h4 className="p-field-label">Rationale</h4>
+          <p className="p-statement-block">{defaults.rationale}</p>
         </div>
       ) : null}
-      <fieldset className="fieldset" disabled={sending}>
-        <legend className="ip-label">The decision</legend>
-        <div className="form-row">
+      <fieldset className="p-form-section" disabled={sending}>
+        <legend className="p-form-legend">The decision</legend>
+        <div className="p-form-grid">
           <TextField
             label="Title"
             value={form.title}
@@ -207,8 +221,16 @@ function ApproveForm({
             }}
           />
         </div>
-        <div className="form-row">
-          <TextField label="Owner" mono value={form.owner} error={shown.owner} placeholder="team:platform" hint="The team that answers for it." onChange={(event) => set('owner', event.target.value)} />
+        <div className="p-form-grid">
+          <TextField
+            label="Owner"
+            mono
+            value={form.owner}
+            error={shown.owner}
+            placeholder="team:platform"
+            hint="The team that answers for it."
+            onChange={(event) => set('owner', event.target.value)}
+          />
           <SelectField label="Criticality" value={form.criticality} onChange={(event) => set('criticality', event.target.value as Criticality)}>
             {CRITICALITIES.map((value) => (
               <option key={value} value={value}>
@@ -217,7 +239,7 @@ function ApproveForm({
             ))}
           </SelectField>
         </div>
-        <div className="form-row">
+        <div className="p-form-grid">
           <TextField
             label="Starts"
             type="date"
@@ -250,19 +272,27 @@ function ApproveForm({
           onChange={(event) => set('sourceUrl', event.target.value)}
         />
       </fieldset>
-      {scopes.status === 'loading' ? <Loading what="scopes" /> : null}
+      {scopes.status === 'loading' ? <Loading what="scopes" variant="stack" /> : null}
       {scopes.status === 'error' ? <ErrorNotice error={scopes.error} onRetry={scopes.reload} /> : null}
       {scopes.status === 'ready' ? (
-        <ScopePicker legend="Scopes" hint="The decision applies to each scope you pick and everything under it." scopes={scopes.data} selected={picked} onChange={setPicked} error={shown.scopes} />
+        <ScopePicker
+          legend="Scopes"
+          hint="The decision applies to each scope you pick and everything under it."
+          scopes={scopes.data}
+          selected={picked}
+          onChange={setPicked}
+          error={shown.scopes}
+        />
       ) : null}
       {write.status === 'failed' ? <ErrorNotice error={write.error} invalid="Check the slug and that every scope still exists." /> : null}
-      <div className="actions">
-        <Button type="submit" variant="primary" disabled={sending || scopes.status !== 'ready'}>
-          {sending ? 'Approving' : 'Approve and record the decision'}
-        </Button>
-        <Button variant="quiet" onClick={onCancel} disabled={sending}>
+      <div className="p-form-actions">
+        <button type="submit" className="p-btn p-btn-primary" disabled={sending || scopes.status !== 'ready'}>
+          <Check size={16} weight="regular" aria-hidden="true" />
+          <span>{sending ? 'Approving' : 'Approve and record the decision'}</span>
+        </button>
+        <button type="button" className="p-btn p-btn-ghost" onClick={onCancel} disabled={sending}>
           Cancel
-        </Button>
+        </button>
       </div>
     </form>
   );
@@ -292,7 +322,11 @@ export function CheckActions({ decisionId, id, title, report }: { decisionId: st
         busy="Approving"
         variant="primary"
         send={send('approved')}
-        success={{ tone: 'info', title: `Approved ${title}.`, body: 'It left the queue. The answer is recorded. Run ipso deliver in the repository of the decision to bring the check in.' }}
+        success={{
+          tone: 'info',
+          title: `Approved ${title}.`,
+          body: 'It left the queue. The answer is recorded. Run ipso deliver in the repository of the decision to bring the check in.',
+        }}
         stale={STALE}
         report={report}
         onCancel={close}
@@ -316,13 +350,15 @@ export function CheckActions({ decisionId, id, title, report }: { decisionId: st
     );
   }
   return (
-    <div className="actions" ref={actions}>
-      <Button variant="primary" size="sm" aria-label={`Approve ${title}`} onClick={() => setOutcome('approved')}>
-        Approve
-      </Button>
-      <Button variant="secondary" size="sm" aria-label={`Reject ${title}`} onClick={() => setOutcome('rejected')}>
-        Reject
-      </Button>
+    <div className="p-queue-actions" ref={actions}>
+      <button type="button" className="p-btn p-btn-primary p-btn-sm" aria-label={`Approve ${title}`} onClick={() => setOutcome('approved')}>
+        <Check size={16} weight="regular" aria-hidden="true" />
+        <span>Approve</span>
+      </button>
+      <button type="button" className="p-btn p-btn-danger-outline p-btn-sm" aria-label={`Reject ${title}`} onClick={() => setOutcome('rejected')}>
+        <X size={16} weight="regular" aria-hidden="true" />
+        <span>Reject</span>
+      </button>
     </div>
   );
 }

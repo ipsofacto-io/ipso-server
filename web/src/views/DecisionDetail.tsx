@@ -1,8 +1,9 @@
+import { ArrowLeft, ArrowUpRight, ClockCounterClockwise, FileArrowUp, GitBranch, ShieldWarning } from '@phosphor-icons/react';
 import { Link, useParams } from 'react-router';
 
 import { calls } from '../api/calls';
-import { useResource } from '../api/hooks';
-import type { Decision, HealthVerdictRef, ScopeCompliance } from '../api/types';
+import { useResource, type Resource } from '../api/hooks';
+import type { Decision, DecisionHealth, HealthVerdictRef, ScopeCompliance } from '../api/types';
 import { AdvisoryVerdictsList } from '../components/AdvisoryVerdictsList';
 import { DecisionStatus } from '../components/DecisionStatus';
 import { EmptyState } from '../components/EmptyState';
@@ -10,13 +11,23 @@ import { ErrorNotice } from '../components/ErrorNotice';
 import { LinkButton } from '../components/LinkButton';
 import { Loading } from '../components/Loading';
 import { ModelLabel } from '../components/ModelLabel';
+import { Notice } from '../components/Notice';
 import { Page } from '../components/Page';
 import { ExternalLink } from '../components/Safe';
 import { TableWrap } from '../components/TableWrap';
 import { TimeControls, useTimes } from '../components/TimeControls';
 import { VerdictReading } from '../components/VerdictReading';
 import { formatDate, formatTime, nowAsTime } from '../lib/format';
+import { asString } from '../lib/json';
+import { safeHttpsUrl } from '../lib/url';
 import { checkLines, decisionPath, premiseLines, scopeLines, sourceLines, summarize, supersedes } from '../state/decision';
+
+function criticalityClass(value: string | null): string {
+  const normalized = value?.toLowerCase();
+  if (normalized === 'critical' || normalized === 'high' || normalized === 'blocking') return 'p-tag p-tag-crit-high';
+  if (normalized === 'medium' || normalized === 'med' || normalized === 'warning') return 'p-tag p-tag-crit-med';
+  return 'p-tag p-tag-crit-low';
+}
 
 export function DecisionDetailView() {
   const { ref = '' } = useParams();
@@ -24,177 +35,266 @@ export function DecisionDetailView() {
   const decisions = useResource((signal) => calls.getDecision(ref, { valid, known }, signal), [ref, valid, known]);
 
   return (
-    <Page title="Decision" actions={<Link to="/decisions">All decisions</Link>}>
+    <Page
+      title="Decision"
+      actions={
+        <LinkButton to="/decisions" variant="ghost" size="sm">
+          <ArrowLeft size={16} weight="regular" aria-hidden="true" />
+          All decisions
+        </LinkButton>
+      }
+    >
       <TimeControls valid={valid} known={known} />
-      {decisions.status === 'loading' ? <Loading what="the decision" /> : null}
+      {decisions.status === 'loading' ? <Loading what="the decision" variant="block" /> : null}
       {decisions.status === 'error' ? <ErrorNotice error={decisions.error} onRetry={decisions.reload} /> : null}
       {decisions.status === 'ready' && decisions.data.decisions.length === 0 ? (
-        <EmptyState title="No decision matches this reference.">It may not exist, or it may not have been in force at that time.</EmptyState>
+        <EmptyState title="No decision matches this reference.">
+          It may not exist, or it may not have been in force at that time.
+        </EmptyState>
       ) : null}
       {decisions.status === 'ready'
         ? decisions.data.decisions.map((decision) => (
-            <DecisionCard key={`${decision.id}@${decision.version}`} decision={decision} valid={valid} known={known} />
+            <DecisionWorkbench key={`${decision.id}@${decision.version}`} decision={decision} valid={valid} known={known} />
           ))
         : null}
     </Page>
   );
 }
 
-function DecisionCard({ decision, valid, known }: { decision: Decision; valid?: string; known?: string }) {
+function DecisionWorkbench({ decision, valid, known }: { decision: Decision; valid?: string; known?: string }) {
   const d = summarize(decision);
+  const statement = asString(decision.body.statement);
+  const context = asString(decision.body.context);
   const scopes = scopeLines(decision);
   const checks = checkLines(decision);
   const premises = premiseLines(decision);
   const sources = sourceLines(decision);
   const replaced = supersedes(decision);
+  const health = useResource((signal) => calls.getDecisionHealth(d.id, { valid, known }, signal), [d.id, valid, known]);
+
   return (
-    <article className="card" aria-labelledby={`decision-${d.id}`}>
-      <header className="card-head">
-        <h2 id={`decision-${d.id}`} className="card-title">
-          {d.title}
-        </h2>
+    <article className="p-stack-lg" aria-labelledby={`decision-${d.id}`}>
+      <header className="p-toolbar-row">
+        <div className="p-stack-sm">
+          <h2 id={`decision-${d.id}`} className="p-page-title">
+            {d.title}
+          </h2>
+          {d.slug && d.slug !== d.title ? <span className="muted mono">{d.slug}</span> : null}
+        </div>
         <DecisionStatus status={d.status} />
       </header>
-      {d.status === 'superseded' || d.status === 'deprecated' ? <Successor id={d.id} /> : null}
-      <dl className="meta">
-        <div>
-          <dt>Registry id</dt>
-          <dd className="mono">{d.id}</dd>
-        </div>
-        <div>
-          <dt>Version</dt>
-          <dd className="mono">{d.version}</dd>
-        </div>
-        {d.slug ? (
-          <div>
-            <dt>Slug</dt>
-            <dd className="mono">{d.slug}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt>Owner</dt>
-          <dd className="mono">{d.owner ?? 'none'}</dd>
-        </div>
-        <div>
-          <dt>Criticality</dt>
-          <dd>{d.criticality ?? 'none'}</dd>
-        </div>
-        <div>
-          <dt>Valid from</dt>
-          <dd className="mono">{d.validFrom ? formatDate(d.validFrom) : 'none'}</dd>
-        </div>
-        <div>
-          <dt>Valid to</dt>
-          <dd className="mono">{d.validTo ? formatDate(d.validTo) : 'open'}</dd>
-        </div>
-        <div>
-          <dt>Review by</dt>
-          <dd className="mono">{d.reviewBy ? formatDate(d.reviewBy) : 'none'}</dd>
-        </div>
-        {replaced.length > 0 ? (
-          <div>
-            <dt>Supersedes</dt>
-            <dd className="mono">{replaced.join(', ')}</dd>
-          </div>
-        ) : null}
-        {d.tags.length > 0 ? (
-          <div>
-            <dt>Tags</dt>
-            <dd className="mono">{d.tags.join(', ')}</dd>
-          </div>
-        ) : null}
-      </dl>
 
-      {scopes.length > 0 ? (
-        <section aria-label="Scope">
-          <h3 className="ip-label">Scope</h3>
-          <ul className="plain">
-            {scopes.map((line) => (
-              <li key={line} className="mono">
-                {line}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <div className="p-workbench">
+        <div className="p-workbench-main">
+          {d.status === 'superseded' || d.status === 'deprecated' ? <Successor id={d.id} /> : null}
 
-      {checks.length > 0 ? (
-        <section aria-label="Checks">
-          <h3 className="ip-label">Checks</h3>
-          <TableWrap>
-            <table className="table">
-              <caption className="sr-only">Checks of this decision</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Engine</th>
-                  <th scope="col">Reference</th>
-                  <th scope="col">Mode</th>
-                </tr>
-              </thead>
-              <tbody>
-                {checks.map((check, index) => (
-                  <tr key={`${check.engine}-${index}`}>
-                    <td className="mono">{check.engine}</td>
-                    <td className="mono">{check.target ?? 'none'}</td>
-                    <td>{check.mode ?? 'block'}</td>
-                  </tr>
+          <section className="p-section" aria-label="Statement">
+            <div className="p-section-head">
+              <h3 className="p-section-title">Statement</h3>
+            </div>
+            <div className="p-statement-block">
+              {statement ?? <span className="muted">No statement recorded in this decision version.</span>}
+            </div>
+            {context ? <p className="muted">{context}</p> : null}
+          </section>
+
+          {checks.length > 0 ? (
+            <section className="p-section" aria-label="Checks">
+              <div className="p-section-head">
+                <h3 className="p-section-title">Checks</h3>
+                <span className="p-toolbar-meta">{checks.length}</span>
+              </div>
+              <TableWrap>
+                <table className="p-table">
+                  <caption className="p-sr-only">Checks of this decision</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Engine</th>
+                      <th scope="col">Reference</th>
+                      <th scope="col">Mode</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {checks.map((check, index) => (
+                      <tr key={`${check.engine}-${index}`}>
+                        <td className="mono">{check.engine}</td>
+                        <td className="mono">{check.target ?? 'none'}</td>
+                        <td>
+                          <span className="p-tag">{check.mode ?? 'block'}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </section>
+          ) : null}
+
+          {premises.length > 0 ? (
+            <section className="p-section" aria-label="Premises">
+              <div className="p-section-head">
+                <h3 className="p-section-title">Premises</h3>
+                <span className="p-toolbar-meta">{premises.length}</span>
+              </div>
+              <ul className="p-record-list">
+                {premises.map((premise) => (
+                  <li key={premise.id} className="p-record-row">
+                    <div className="p-record-main">
+                      <span>{premise.statement}</span>
+                      <div className="p-record-meta mono">
+                        {premise.id}
+                        {premise.every ? `, checked every ${premise.every} days` : ''}
+                      </div>
+                    </div>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </TableWrap>
-        </section>
-      ) : null}
+              </ul>
+            </section>
+          ) : null}
 
-      {premises.length > 0 ? (
-        <section aria-label="Premises">
-          <h3 className="ip-label">Premises</h3>
-          <ul className="plain">
-            {premises.map((premise) => (
-              <li key={premise.id}>
-                {premise.statement}
-                <span className="muted mono">
-                  {' '}
-                  {premise.id}
-                  {premise.every ? `, checked every ${premise.every} days` : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+          <ValidityAndCompliance health={health} />
 
-      {sources.length > 0 ? (
-        <section aria-label="Sources">
-          <h3 className="ip-label">Sources</h3>
-          <ul className="plain">
-            {sources.map((source) => (
-              <li key={source.url}>
-                {source.type}: <ExternalLink href={source.url}>{source.url}</ExternalLink>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+          {d.edrId ?? d.slug ? <Verdicts decision={(d.edrId ?? d.slug) as string} /> : null}
 
-      <ValidityAndCompliance id={d.id} valid={valid} known={known} />
+          <AdvisoryVerdicts decisionID={d.id} />
+        </div>
 
-      {d.edrId ?? d.slug ? <Verdicts decision={(d.edrId ?? d.slug) as string} /> : null}
-      <AdvisoryVerdicts decisionID={d.id} />
-      <p>
-        <Link to={`/audit/supersessions?decision=${encodeURIComponent(d.id)}&known=${encodeURIComponent(nowAsTime())}`}>
-          Supersession chain of this decision
-        </Link>
-      </p>
-      <div className="actions">
-        <LinkButton to={`/waivers/new?decision=${encodeURIComponent(d.id)}`} size="sm">
-          Record a waiver
-        </LinkButton>
-        <LinkButton to={`/supersessions/new?from=${encodeURIComponent(d.id)}`} size="sm">
-          Supersede this decision
-        </LinkButton>
-        <LinkButton to={`/baselines/new?decision=${encodeURIComponent(d.id)}`} size="sm">
-          Record a baseline
-        </LinkButton>
+        <aside className="p-workbench-rail" aria-label={`Metadata for ${d.title}`}>
+          <div className="p-rail-panel">
+            <div className="p-rail-panel-head">Metadata</div>
+            <dl className="p-ledger">
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Registry id</dt>
+                <dd className="p-ledger-val mono">{d.id}</dd>
+              </div>
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Version</dt>
+                <dd className="p-ledger-val mono">{d.version}</dd>
+              </div>
+              {d.slug ? (
+                <div className="p-ledger-row">
+                  <dt className="p-ledger-key">Slug</dt>
+                  <dd className="p-ledger-val mono">{d.slug}</dd>
+                </div>
+              ) : null}
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Status</dt>
+                <dd className="p-ledger-val">
+                  <DecisionStatus status={d.status} compact />
+                </dd>
+              </div>
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Owner</dt>
+                <dd className="p-ledger-val mono">{d.owner ?? 'none'}</dd>
+              </div>
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Criticality</dt>
+                <dd className="p-ledger-val">
+                  {d.criticality ? <span className={criticalityClass(d.criticality)}>{d.criticality}</span> : 'none'}
+                </dd>
+              </div>
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Valid from</dt>
+                <dd className="p-ledger-val mono">{d.validFrom ? formatDate(d.validFrom) : 'none'}</dd>
+              </div>
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Valid to</dt>
+                <dd className="p-ledger-val mono">{d.validTo ? formatDate(d.validTo) : 'open'}</dd>
+              </div>
+              <div className="p-ledger-row">
+                <dt className="p-ledger-key">Review by</dt>
+                <dd className="p-ledger-val mono">{d.reviewBy ? formatDate(d.reviewBy) : 'none'}</dd>
+              </div>
+              {health.status === 'ready' ? (
+                <div className="p-ledger-row">
+                  <dt className="p-ledger-key">Health</dt>
+                  <dd className="p-ledger-val">
+                    <div className="p-row-gap">
+                      <span className="p-tag">{`validity: ${health.data.validity.state}`}</span>
+                      <span className="p-tag">{`compliance: ${health.data.compliance.state}`}</span>
+                    </div>
+                  </dd>
+                </div>
+              ) : null}
+              {replaced.length > 0 ? (
+                <div className="p-ledger-row">
+                  <dt className="p-ledger-key">Supersedes</dt>
+                  <dd className="p-ledger-val mono">{replaced.join(', ')}</dd>
+                </div>
+              ) : null}
+              {d.tags.length > 0 ? (
+                <div className="p-ledger-row">
+                  <dt className="p-ledger-key">Tags</dt>
+                  <dd className="p-ledger-val">
+                    <ul className="p-tag-list">
+                      {d.tags.map((tag) => (
+                        <li key={tag} className="p-tag">
+                          {tag}
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              ) : null}
+              {scopes.length > 0 ? (
+                <div className="p-ledger-row">
+                  <dt className="p-ledger-key">Scope</dt>
+                  <dd className="p-ledger-val">
+                    <ul className="p-tag-list">
+                      {scopes.map((line) => (
+                        <li key={line} className="p-tag">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              ) : null}
+              {sources.length > 0 ? (
+                <div className="p-ledger-row">
+                  <dt className="p-ledger-key">Sources</dt>
+                  <dd className="p-ledger-val">
+                    <ul className="plain">
+                      {sources.map((source) => {
+                        const isHttps = safeHttpsUrl(source.url) !== null;
+                        return (
+                          <li key={source.url} className="p-row-gap">
+                            <span>{source.type}:</span>
+                            <ExternalLink href={source.url}>{source.url}</ExternalLink>
+                            {isHttps ? <ArrowUpRight size={14} weight="regular" aria-hidden="true" /> : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+            <div className="p-rail-panel-head">Actions</div>
+            <div className="p-rail-actions">
+              <LinkButton to={`/waivers/new?decision=${encodeURIComponent(d.id)}`} size="sm">
+                <ShieldWarning size={16} weight="regular" aria-hidden="true" />
+                Record a waiver
+              </LinkButton>
+              <LinkButton to={`/supersessions/new?from=${encodeURIComponent(d.id)}`} size="sm">
+                <GitBranch size={16} weight="regular" aria-hidden="true" />
+                Supersede this decision
+              </LinkButton>
+              <LinkButton to={`/baselines/new?decision=${encodeURIComponent(d.id)}`} size="sm">
+                <FileArrowUp size={16} weight="regular" aria-hidden="true" />
+                Record a baseline
+              </LinkButton>
+              <LinkButton
+                to={`/audit/supersessions?decision=${encodeURIComponent(d.id)}&known=${encodeURIComponent(nowAsTime())}`}
+                variant="ghost"
+                size="sm"
+              >
+                <ClockCounterClockwise size={16} weight="regular" aria-hidden="true" />
+                Supersession chain of this decision
+              </LinkButton>
+            </div>
+          </div>
+        </aside>
       </div>
     </article>
   );
@@ -207,9 +307,11 @@ function Successor({ id }: { id: string }) {
   const link = chain.data.links.find((candidate) => candidate.from === id);
   if (!link) return null;
   return (
-    <p className="successor">
-      Replaced by <Link to={decisionPath(link.to)}>this decision</Link> from {formatTime(link.effective_at)}.
-    </p>
+    <Notice tone="info">
+      <p>
+        Replaced by <Link to={decisionPath(link.to)}>this decision</Link> from {formatTime(link.effective_at)}.
+      </p>
+    </Notice>
   );
 }
 
@@ -217,15 +319,18 @@ const SHOWN = 20;
 
 function VerdictCell({ summary }: { summary?: HealthVerdictRef }) {
   if (!summary) return <span className="muted">none</span>;
+  const isBad = summary.result === 'fail' || summary.result === 'error';
   return (
-    <div>
-      <span className={summary.result === 'fail' || summary.result === 'error' ? 'result result-bad' : 'result'}>
-        {summary.result}
-      </span>
-      <span className="muted mono">{` (${summary.command}, ${formatTime(summary.evaluated_at)})`}</span>
-      {summary.stale ? <span className="result result-bad">{` stale > ${summary.max_age_days}d`}</span> : null}
+    <div className="p-stack-sm">
+      <div className="p-row-gap">
+        <span className={isBad ? 'p-tag p-tag-danger result result-bad' : 'p-tag result'}>{summary.result}</span>
+        <span className="p-record-meta mono">{`${summary.command}, ${formatTime(summary.evaluated_at)}`}</span>
+        {summary.stale ? (
+          <span className="p-tag p-tag-danger result result-bad">{`stale > ${summary.max_age_days}d`}</span>
+        ) : null}
+      </div>
       {summary.model_id ? (
-        <dl className="meta">
+        <dl className="p-ledger">
           <ModelLabel modelID={summary.model_id} promptVersion={summary.prompt_version} />
         </dl>
       ) : null}
@@ -233,39 +338,46 @@ function VerdictCell({ summary }: { summary?: HealthVerdictRef }) {
   );
 }
 
-function ValidityAndCompliance({ id, valid, known }: { id: string; valid?: string; known?: string }) {
-  const health = useResource((signal) => calls.getDecisionHealth(id, { valid, known }, signal), [id, valid, known]);
-  if (health.status === 'loading') return <Loading what="decision health" />;
+function ValidityAndCompliance({ health }: { health: Resource<DecisionHealth> }) {
+  if (health.status === 'loading') return <Loading what="decision health" variant="stack" />;
   if (health.status === 'error') return null;
   const { validity, compliance } = health.data;
   return (
-    <section aria-label="Validity and compliance">
-      <h3 className="ip-label">Validity and compliance</h3>
-      <dl className="meta">
-        <div>
-          <dt>Validity</dt>
-          <dd className="mono">{validity.state}</dd>
-        </div>
-        <div>
-          <dt>Compliance</dt>
-          <dd className="mono">{compliance.state}</dd>
-        </div>
-      </dl>
+    <section className="p-section" aria-label="Validity and compliance">
+      <div className="p-section-head">
+        <h3 className="p-section-title">Validity and compliance</h3>
+      </div>
+      <div className="p-rail-panel">
+        <dl className="p-ledger">
+          <div className="p-ledger-row">
+            <dt className="p-ledger-key">Validity</dt>
+            <dd className="p-ledger-val mono">{validity.state}</dd>
+          </div>
+          <div className="p-ledger-row">
+            <dt className="p-ledger-key">Compliance</dt>
+            <dd className="p-ledger-val mono">{compliance.state}</dd>
+          </div>
+        </dl>
+      </div>
       {validity.open_premise_reasons.length > 0 ? (
-        <ul className="plain">
+        <ul className="p-record-list">
           {validity.open_premise_reasons.map((alert) => (
-            <li key={`${alert.premise_id}-${alert.reason_code}`}>
-              <span className="mono">{alert.premise_id}</span>
-              {`: ${alert.reason_code}`}
-              {alert.detail ? ` (${alert.detail})` : ''}
+            <li key={`${alert.premise_id}-${alert.reason_code}`} className="p-record-row">
+              <div className="p-record-main">
+                <span className="mono">{alert.premise_id}</span>
+                <span className="p-record-meta">
+                  {alert.reason_code}
+                  {alert.detail ? ` (${alert.detail})` : ''}
+                </span>
+              </div>
             </li>
           ))}
         </ul>
       ) : null}
       {compliance.scopes.length > 0 ? (
         <TableWrap>
-          <table className="table">
-            <caption className="sr-only">Compliance health by scope</caption>
+          <table className="p-table">
+            <caption className="p-sr-only">Compliance health by scope</caption>
             <thead>
               <tr>
                 <th scope="col">Scope</th>
@@ -302,17 +414,21 @@ function ValidityAndCompliance({ id, valid, known }: { id: string; valid?: strin
 function Verdicts({ decision }: { decision: string }) {
   const verdicts = useResource((signal) => calls.listVerdicts({ decision, limit: SHOWN }, signal), [decision]);
   return (
-    <section aria-label="Verdicts">
-      <h3 className="ip-label">Verdicts from CI</h3>
-      {verdicts.status === 'loading' ? <Loading what="verdicts" /> : null}
-      {verdicts.status === 'error' && verdicts.error.status !== 401 ? <ErrorNotice error={verdicts.error} onRetry={verdicts.reload} /> : null}
+    <section className="p-section" aria-label="Verdicts">
+      <div className="p-section-head">
+        <h3 className="p-section-title">Verdicts from CI</h3>
+      </div>
+      {verdicts.status === 'loading' ? <Loading what="verdicts" variant="table" /> : null}
+      {verdicts.status === 'error' && verdicts.error.status !== 401 ? (
+        <ErrorNotice error={verdicts.error} onRetry={verdicts.reload} />
+      ) : null}
       {verdicts.status === 'ready' && verdicts.data.verdicts.length === 0 ? (
         <p className="muted">No CI run has reported on this decision yet.</p>
       ) : null}
       {verdicts.status === 'ready' && verdicts.data.verdicts.length > 0 ? (
         <TableWrap>
-          <table className="table">
-            <caption className="sr-only">Verdicts uploaded by CI runs</caption>
+          <table className="p-table">
+            <caption className="p-sr-only">Verdicts uploaded by CI runs</caption>
             <thead>
               <tr>
                 <th scope="col">Result</th>
@@ -320,7 +436,9 @@ function Verdicts({ decision }: { decision: string }) {
                 <th scope="col">Violations</th>
                 <th scope="col">Repository</th>
                 <th scope="col">Run</th>
-                <th scope="col">Evaluated</th>
+                <th scope="col" className="p-col-ts">
+                  Evaluated
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -329,31 +447,42 @@ function Verdicts({ decision }: { decision: string }) {
                   <td>
                     <VerdictReading verdict={verdict} />
                   </td>
-                  <td>{verdict.mode}</td>
-                  <td className="mono">{verdict.violations}</td>
+                  <td>
+                    <span className="p-tag">{verdict.mode}</span>
+                  </td>
+                  <td className="p-cell-num">{verdict.violations}</td>
                   <td className="mono">{verdict.repo}</td>
                   <td>
                     <ExternalLink href={verdict.run_url}>{`${verdict.run_id}.${verdict.run_attempt}`}</ExternalLink>
                   </td>
-                  <td className="mono">{formatTime(verdict.evaluated_at)}</td>
+                  <td className="p-cell-ts">{formatTime(verdict.evaluated_at)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableWrap>
       ) : null}
-      {verdicts.status === 'ready' && verdicts.data.verdicts.length === SHOWN ? <p className="muted">Showing the newest {SHOWN} verdicts.</p> : null}
+      {verdicts.status === 'ready' && verdicts.data.verdicts.length === SHOWN ? (
+        <p className="muted">Showing the newest {SHOWN} verdicts.</p>
+      ) : null}
     </section>
   );
 }
 
 function AdvisoryVerdicts({ decisionID }: { decisionID: string }) {
-  const advisory = useResource((signal) => calls.listAdvisoryVerdicts({ decision: decisionID, limit: SHOWN }, signal), [decisionID]);
+  const advisory = useResource(
+    (signal) => calls.listAdvisoryVerdicts({ decision: decisionID, limit: SHOWN }, signal),
+    [decisionID],
+  );
   return (
-    <section aria-label="Advisory verdicts">
-      <h3 className="ip-label">Advisory verdicts</h3>
-      {advisory.status === 'loading' ? <Loading what="advisory verdicts" /> : null}
-      {advisory.status === 'error' && advisory.error.status !== 401 ? <ErrorNotice error={advisory.error} onRetry={advisory.reload} /> : null}
+    <section className="p-section" aria-label="Advisory verdicts">
+      <div className="p-section-head">
+        <h3 className="p-section-title">Advisory verdicts</h3>
+      </div>
+      {advisory.status === 'loading' ? <Loading what="advisory verdicts" variant="stack" /> : null}
+      {advisory.status === 'error' && advisory.error.status !== 401 ? (
+        <ErrorNotice error={advisory.error} onRetry={advisory.reload} />
+      ) : null}
       {advisory.status === 'ready' && advisory.data.advisory_verdicts.length === 0 ? (
         <p className="muted">No advisory verdict has been recorded for this decision yet.</p>
       ) : null}

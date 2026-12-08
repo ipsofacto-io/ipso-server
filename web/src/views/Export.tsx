@@ -1,3 +1,4 @@
+import { DownloadSimple, Key } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { calls, exportArchivePath } from '../api/calls';
@@ -5,7 +6,7 @@ import { toApiError, type ApiError } from '../api/client';
 import { useWrite } from '../api/hooks';
 import type { Export } from '../api/types';
 import { useApp } from '../app/AppContext';
-import { Button, Code, TextField } from '../brand';
+import { Code, TextField } from '../brand';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
@@ -94,25 +95,25 @@ function useCurrentExport() {
 function Facts({ held }: { held: Export }) {
   const ready = held.state === 'ready';
   return (
-    <dl className="meta">
+    <dl className="p-queue-meta">
       <div>
         <dt>Asked</dt>
-        <dd>{formatTime(held.created_at)}</dd>
+        <dd className="mono">{formatTime(held.created_at)}</dd>
       </div>
       {held.finished_at ? (
         <div>
           <dt>Finished</dt>
-          <dd>{formatTime(held.finished_at)}</dd>
+          <dd className="mono">{formatTime(held.finished_at)}</dd>
         </div>
       ) : null}
       <div>
         <dt>Expires</dt>
-        <dd>{formatTime(held.expires_at)}</dd>
+        <dd className="mono">{formatTime(held.expires_at)}</dd>
       </div>
       {ready && held.bytes !== null ? (
         <div>
           <dt>Size</dt>
-          <dd>{formatBytes(held.bytes)}</dd>
+          <dd className="mono">{formatBytes(held.bytes)}</dd>
         </div>
       ) : null}
       {ready && held.sha256 ? (
@@ -128,32 +129,42 @@ function Facts({ held }: { held: Export }) {
 function Archive({ held }: { held: Export }) {
   const file = `ipso-export-${held.id}.age`;
   return (
-    <>
+    <div className="p-stack-md">
       {/* The attachment header makes the browser save the body as it arrives, so this page never holds the archive. A refusal is a page of JSON in the new tab and never a file named .age, which a download attribute could make. */}
-      <div className="actions">
-        <a className="ip-btn ip-btn-primary" href={exportArchivePath(held.id)} target="_blank" rel="noopener noreferrer">
-          Download the archive
+      <div className="p-form-actions">
+        <a className="p-btn p-btn-primary" href={exportArchivePath(held.id)} target="_blank" rel="noopener noreferrer">
+          <DownloadSimple size={16} weight="regular" aria-hidden="true" />
+          <span>Download the archive</span>
         </a>
       </div>
       <p className="muted">If the new tab shows an error instead of saving a file, wait a minute and try again: the server sends two archives at once.</p>
-      <Code title="Open it with stock tools" lang="sh">{`age --decrypt -i key.txt ${file} | gunzip | jq -c .`}</Code>
-    </>
+      <div className="p-code-wrap">
+        <Code title="Open it with stock tools" lang="sh">{`age --decrypt -i key.txt ${file} | gunzip | jq -c .`}</Code>
+      </div>
+    </div>
   );
 }
 
 function ExportCard({ held }: { held: Export }) {
   return (
-    <section className="card" aria-labelledby="export-state">
-      <div className="card-head">
-        <h2 id="export-state" className="card-title">
+    <section className="p-queue-item" aria-labelledby="export-state">
+      <div className="p-queue-head">
+        <h2 id="export-state" className="p-queue-title">
           {STATE_TEXT[held.state]}
         </h2>
+        <span className={held.state === 'failed' ? 'p-tag p-tag-danger' : 'p-tag'}>{held.state}</span>
       </div>
       <Facts held={held} />
       {held.state === 'pending' || held.state === 'running' ? (
-        <p className="muted">The worker finds a request within a minute. This page reads the export again every few seconds.</p>
+        <Notice tone="info">
+          <p>The worker finds a request within a minute. This page reads the export again every few seconds.</p>
+        </Notice>
       ) : null}
-      {held.state === 'failed' ? <p className="muted">The export could not be made. The log of the worker says why. You can ask again.</p> : null}
+      {held.state === 'failed' ? (
+        <Notice tone="error">
+          <p>The export could not be made. The log of the worker says why. You can ask again.</p>
+        </Notice>
+      ) : null}
       {canDownload(held, Date.now()) ? <Archive held={held} /> : null}
     </section>
   );
@@ -190,10 +201,10 @@ function AskForm({ replaces, onAsked }: { replaces: boolean; onAsked: (current: 
   }
 
   return (
-    <>
-      <form className="form" onSubmit={submit} noValidate>
-        <fieldset className="fieldset" disabled={sending}>
-          <legend className="ip-label">{replaces ? 'Ask for a new export' : 'Ask for an export'}</legend>
+    <div className="p-stack-md">
+      <form className="p-form" onSubmit={submit} noValidate>
+        <fieldset className="p-form-section" disabled={sending}>
+          <legend className="p-form-legend">{replaces ? 'Ask for a new export' : 'Ask for an export'}</legend>
           <TextField
             label="Age public key"
             mono
@@ -208,12 +219,13 @@ function AskForm({ replaces, onAsked }: { replaces: boolean; onAsked: (current: 
             }}
           />
           {replaces ? <p className="muted">A new export replaces this one. You can ask again ten minutes after the last one finished.</p> : null}
+          <div className="p-form-actions">
+            <button type="submit" className="p-btn p-btn-primary" disabled={sending}>
+              <Key size={16} weight="regular" aria-hidden="true" />
+              <span>{sending ? 'Asking' : 'Ask for the export'}</span>
+            </button>
+          </div>
         </fieldset>
-        <div className="actions">
-          <Button type="submit" variant="primary" disabled={sending}>
-            {sending ? 'Asking' : 'Ask for the export'}
-          </Button>
-        </div>
       </form>
       {write.status === 'failed' && write.error.status === 429 ? (
         <Notice tone="error" title="You asked for an export a short while ago.">
@@ -222,7 +234,7 @@ function AskForm({ replaces, onAsked }: { replaces: boolean; onAsked: (current: 
       ) : write.status === 'failed' ? (
         <ErrorNotice error={write.error} conflict={CONFLICT} invalid={INVALID} />
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -236,10 +248,10 @@ export function ExportView() {
 
   return (
     <Page title={TITLE} intro="The whole tenant in one archive, encrypted to a key you give. It is kept for 24 hours. Restore and offboarding stay operator commands.">
-      {held.status === 'loading' ? <Loading what="the export" /> : null}
+      {held.status === 'loading' ? <Loading what="the export" variant="block" /> : null}
       {held.status === 'error' ? <ErrorNotice error={held.error} onRetry={reload} /> : null}
       {held.status === 'ready' ? (
-        <>
+        <div className="p-stack-lg">
           {held.export ? <ExportCard held={held.export} /> : null}
           {isUnderWay(held.export) ? null : (
             <AskForm
@@ -248,7 +260,7 @@ export function ExportView() {
               onAsked={(current) => (current === 'again' ? reload() : show(current))}
             />
           )}
-        </>
+        </div>
       ) : null}
     </Page>
   );

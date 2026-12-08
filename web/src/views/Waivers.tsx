@@ -1,3 +1,4 @@
+import { Plus } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
 
@@ -33,7 +34,11 @@ export function expiry(expiresAt: string, now: Date): { text: string; soon: bool
 export function WaiversView() {
   const { valid, known } = useTimes();
   const now = useMemo(() => new Date(), []);
-  const pages = usePages(async (before, signal) => (await calls.listWaivers({ valid, known, limit: PAGE, before }, signal)).waivers, PAGE, [valid, known]);
+  const pages = usePages(
+    async (before, signal) => (await calls.listWaivers({ valid, known, limit: PAGE, before }, signal)).waivers,
+    PAGE,
+    [valid, known],
+  );
   // The scope of a waiver is an id. The tree says what it stands for.
   const scopes = useResource((signal) => scopesForLabels(signal), [], { session: false });
   const selectors = useMemo(
@@ -46,44 +51,72 @@ export function WaiversView() {
       title="Waivers"
       intro="Time-boxed exceptions to a decision for a scope. Each one ends on its own."
       actions={
-        <LinkButton to="/waivers/new" variant="primary">
+        <LinkButton to="/waivers/new" variant="primary" size="sm">
+          <Plus size={16} weight="regular" aria-hidden="true" />
           Record a waiver
         </LinkButton>
       }
     >
-      <TimeControls valid={valid} known={known} />
-      {pages.status === 'loading' ? <Loading what="waivers" /> : null}
+      <div className="p-toolbar">
+        <TimeControls valid={valid} known={known} />
+        {pages.status === 'ready' && pages.items.length > 0 ? (
+          <div className="p-toolbar-row">
+            <span className="p-toolbar-meta">
+              {pages.items.length} {pages.items.length === 1 ? 'waiver' : 'waivers'}
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      {pages.status === 'loading' ? <Loading what="waivers" variant="table" /> : null}
       {pages.status === 'error' && pages.error ? <ErrorNotice error={pages.error} /> : null}
-      {pages.status === 'ready' && pages.items.length === 0 ? <EmptyState title="No waiver is in force.">A waiver you record will appear here until it expires.</EmptyState> : null}
+      {pages.status === 'ready' && pages.items.length === 0 ? (
+        <EmptyState title="No waiver is in force.">
+          A waiver you record will appear here until it expires.
+        </EmptyState>
+      ) : null}
       {pages.items.length > 0 ? (
         <TableWrap>
-          <table className="table">
-            <caption className="sr-only">Waivers in force</caption>
+          <table className="p-table">
+            <caption className="p-sr-only">Waivers in force</caption>
             <thead>
               <tr>
-                <th scope="col">Ticket</th>
-                <th scope="col">Decision</th>
+                <th scope="col" className="p-col-id">
+                  Ticket
+                </th>
+                <th scope="col" className="p-col-id">
+                  Decision
+                </th>
                 <th scope="col">Scope</th>
-                <th scope="col">Starts</th>
-                <th scope="col">Ends</th>
+                <th scope="col" className="p-col-ts">
+                  Starts
+                </th>
+                <th scope="col" className="p-col-ts">
+                  Ends
+                </th>
               </tr>
             </thead>
             <tbody>
               {pages.items.map((waiver) => {
                 const end = expiry(waiver.expires_at, now);
+                const scopeLabel = selectors.get(waiver.scope_id) ?? shortId(waiver.scope_id);
                 return (
                   <tr key={waiver.id}>
-                    <td className="mono">{waiver.ticket_ref}</td>
-                    <td>
+                    <td className="p-cell-id">{waiver.ticket_ref}</td>
+                    <td className="p-cell-id">
                       <Link to={decisionPath(waiver.decision_id)} className="mono">
                         {shortId(waiver.decision_id)}
                       </Link>
                     </td>
-                    <td className="mono">{selectors.get(waiver.scope_id) ?? shortId(waiver.scope_id)}</td>
-                    <td className="mono">{formatTime(waiver.valid_from)}</td>
+                    <td>
+                      <ul className="p-tag-list">
+                        <li className="p-tag">{scopeLabel}</li>
+                      </ul>
+                    </td>
+                    <td className="p-cell-ts">{formatTime(waiver.valid_from)}</td>
                     <td>
                       <span className={end.soon ? 'deadline deadline-soon' : 'deadline'}>{end.text}</span>
-                      <div className="muted mono">{formatTime(waiver.expires_at)}</div>
+                      <div className="p-cell-ts">{formatTime(waiver.expires_at)}</div>
                     </td>
                   </tr>
                 );

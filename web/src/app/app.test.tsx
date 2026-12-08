@@ -127,13 +127,42 @@ describe('a refusal', () => {
 });
 
 describe('the shell', () => {
-  it('has a way past the menu, a menu of the five views, and a page for a path that does not exist', async () => {
+  it('has a way past the menu, a grouped menu of the primary views, and a page for a path that does not exist', async () => {
     stubFetch();
     renderApp('/nowhere');
     expect(await screen.findByRole('heading', { name: 'Not found' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main');
     const menu = screen.getByRole('navigation', { name: 'Main' });
-    expect(Array.from(menu.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Decisions', 'Scopes', 'Inbox', 'Advisory', 'Waivers', 'Premises', 'Audit']);
+    expect(Array.from(menu.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Decisions', 'Scopes', 'Waivers', 'Inbox', 'Advisory', 'Premises', 'Audit']);
+  });
+
+  it('switches theme preference via the 3-way theme control and persists it', async () => {
+    stubFetch();
+    window.localStorage.removeItem('ipso-theme');
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/decisions');
+    await screen.findByRole('table', { name: 'Decisions in force' });
+    await user.click(screen.getByRole('button', { name: 'Dark theme' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem('ipso-theme')).toBe('dark');
+    await user.click(screen.getByRole('button', { name: 'Light theme' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('ipso-theme')).toBe('light');
+    window.localStorage.removeItem('ipso-theme');
+  });
+
+  it('opens the command palette with the trigger and navigates to an authoring route', async () => {
+    stubFetch();
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    renderApp('/decisions');
+    await screen.findByRole('table', { name: 'Decisions in force' });
+    await user.click(screen.getByRole('button', { name: 'Quick navigation' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'Record waiver');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Record a waiver' })).toBeInTheDocument();
   });
 
   it('sends the root to the registry', async () => {

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
  * scroll it (WCAG 2.1.1). When it fits, it is not a tab stop. The effect runs again when the table changes,
  * so a table that arrives after the first paint is measured too.
  */
-export function TableWrap({ children }: { children: ReactNode }) {
+export function TableWrap({ children, className }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
   const [label, setLabel] = useState('Table');
@@ -40,7 +40,7 @@ export function TableWrap({ children }: { children: ReactNode }) {
   return (
     <div
       ref={ref}
-      className="table-wrap"
+      className={className ? `p-table-wrap ${className}` : 'p-table-wrap'}
       tabIndex={scrolls ? 0 : undefined}
       role={scrolls ? 'region' : undefined}
       aria-label={scrolls ? label : undefined}

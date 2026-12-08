@@ -1,10 +1,11 @@
+import { Check, Plus, ShieldCheck, ShieldSlash } from '@phosphor-icons/react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { calls } from '../api/calls';
 import { useWrite } from '../api/hooks';
 import type { PremiseHost, PremiseReason } from '../api/types';
-import { Button, TextField } from '../brand';
+import { TextField } from '../brand';
 import { Confirm, useActionsFocus, type Report } from '../components/Confirm';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { ModelLabel } from '../components/ModelLabel';
@@ -54,10 +55,11 @@ function ClearAction({ reason, report }: { reason: PremiseReason; report(report:
     );
   }
   return (
-    <div className="actions" ref={actions}>
-      <Button variant="primary" size="sm" aria-label={`Clear ${name}`} onClick={() => setAsking(true)}>
-        Clear
-      </Button>
+    <div className="p-queue-actions" ref={actions}>
+      <button type="button" className="p-btn p-btn-primary p-btn-sm" aria-label={`Clear ${name}`} onClick={() => setAsking(true)}>
+        <Check size={16} weight="regular" aria-hidden="true" />
+        <span>Clear</span>
+      </button>
     </div>
   );
 }
@@ -68,10 +70,11 @@ function Reason({ reason, report }: { reason: PremiseReason; report(report: Repo
   const prompt = reason.kind === 'prompt';
   return (
     <>
-      <header className="card-head">
-        <h3 className="card-title">{`Premise ${reason.premise_id}`}</h3>
+      <header className="p-queue-head">
+        <h3 className="p-queue-title">{`Premise ${reason.premise_id}`}</h3>
+        <span className="p-tag">{prompt ? 'Prompt probe' : 'Value probe'}</span>
       </header>
-      <dl className="meta">
+      <dl className="p-queue-meta">
         <div>
           <dt>Decision</dt>
           <dd>
@@ -143,21 +146,26 @@ function HostRow({ host, report }: { host: PremiseHost; report(report: Report): 
 
   return (
     <>
-      <header className="card-head">
-        <h3 className="card-title">{host.host}</h3>
+      <header className="p-queue-head">
+        <h3 className="p-queue-title mono">{host.host}</h3>
         <span className={host.allowed ? 'state-label' : 'state-label state-none'}>{host.allowed ? 'Allowed' : 'Withdrawn'}</span>
       </header>
       {write.status === 'failed' ? <ErrorNotice error={write.error} invalid={INVALID} /> : null}
-      <div className="actions">
-        <Button
-          variant={host.allowed ? 'secondary' : 'primary'}
-          size="sm"
+      <div className="p-queue-actions">
+        <button
+          type="button"
+          className={host.allowed ? 'p-btn p-btn-secondary p-btn-sm' : 'p-btn p-btn-primary p-btn-sm'}
           aria-label={host.allowed ? `Withdraw ${host.host}` : `Allow again ${host.host}`}
           disabled={sending}
           onClick={() => void change(!host.allowed)}
         >
-          {sending ? (host.allowed ? 'Withdrawing' : 'Allowing') : host.allowed ? 'Withdraw' : 'Allow again'}
-        </Button>
+          {host.allowed ? (
+            <ShieldSlash size={16} weight="regular" aria-hidden="true" />
+          ) : (
+            <ShieldCheck size={16} weight="regular" aria-hidden="true" />
+          )}
+          <span>{sending ? (host.allowed ? 'Withdrawing' : 'Allowing') : host.allowed ? 'Withdraw' : 'Allow again'}</span>
+        </button>
       </div>
     </>
   );
@@ -184,10 +192,10 @@ function AllowForm({ report }: { report(report: Report): void }) {
   }
 
   return (
-    <>
-      <form className="form" onSubmit={submit} noValidate aria-label="Allow a host">
-        <fieldset className="fieldset" disabled={sending}>
-          <legend className="ip-label">Allow a host</legend>
+    <div className="p-stack-md">
+      <form className="p-form" onSubmit={submit} noValidate aria-label="Allow a host">
+        <fieldset className="p-form-section" disabled={sending}>
+          <legend className="p-form-legend">Allow a host</legend>
           <TextField
             label="Host"
             mono
@@ -198,15 +206,16 @@ function AllowForm({ report }: { report(report: Report): void }) {
             hint="A DNS name such as status.example.com, with no scheme, port or path."
             onChange={(event) => setValue(event.target.value)}
           />
+          <div className="p-form-actions">
+            <button type="submit" className="p-btn p-btn-primary" disabled={sending}>
+              <Plus size={16} weight="regular" aria-hidden="true" />
+              <span>{sending ? 'Allowing' : 'Allow the host'}</span>
+            </button>
+          </div>
         </fieldset>
-        <div className="actions">
-          <Button type="submit" variant="primary" disabled={sending}>
-            {sending ? 'Allowing' : 'Allow the host'}
-          </Button>
-        </div>
       </form>
       {write.status === 'failed' ? <ErrorNotice error={write.error} invalid={INVALID} /> : null}
-    </>
+    </div>
   );
 }
 

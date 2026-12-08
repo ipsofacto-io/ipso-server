@@ -1,14 +1,16 @@
+import { ArrowRight, MagnifyingGlass } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, NavLink, useSearchParams } from 'react-router';
 
 import { calls } from '../api/calls';
 import { useResource } from '../api/hooks';
 import type { AuditBeliefs, AuditChain, AuditWaivers, Decision, StoredVerdict } from '../api/types';
-import { Button, TextField } from '../brand';
+import { TextField } from '../brand';
 import { DecisionRows } from '../components/DecisionRows';
 import { DecisionStatus } from '../components/DecisionStatus';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorNotice } from '../components/ErrorNotice';
+import { LinkButton } from '../components/LinkButton';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
 import { Page } from '../components/Page';
@@ -56,6 +58,57 @@ function problem(f: Field, value: string): string | undefined {
 
 const field = (values: Values, name: string): string => values[name] ?? '';
 const optional = (values: Values, name: string): string | undefined => values[name] || undefined;
+
+const QUESTIONS = [
+  {
+    code: 'Q1',
+    short: 'Applied',
+    to: '/audit/decisions',
+    name: 'What applied',
+    text: 'The decisions that applied to a repository, a path and an environment at a time, as the registry knew them at another.',
+  },
+  {
+    code: 'Q2',
+    short: 'Beliefs',
+    to: '/audit/beliefs',
+    name: 'What changed',
+    text: "How the registry's belief about a subject changed between two times.",
+  },
+  {
+    code: 'Q3',
+    short: 'Merges',
+    to: '/audit/merges',
+    name: 'At a merge',
+    text: 'The decisions that applied when a change merged.',
+  },
+  {
+    code: 'Q4',
+    short: 'Supersessions',
+    to: '/audit/supersessions',
+    name: 'Supersessions',
+    text: 'The chain of decisions that replaced one another.',
+  },
+  {
+    code: 'Q5',
+    short: 'Waivers',
+    to: '/audit/waivers',
+    name: 'Waivers ending soon',
+    text: 'The waivers that end within 14 days.',
+  },
+] as const;
+
+function AuditSubnav() {
+  return (
+    <nav aria-label="Audit questions" className="p-tabs p-audit-subnav">
+      {QUESTIONS.map((q) => (
+        <NavLink key={q.to} to={q.to} className="p-tab">
+          <span className="p-tab-count">{q.code}</span>
+          <span>{q.short}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
 
 /**
  * One question of the audit (section 2.3). The fields live in the address, so an answer can be shared and
@@ -113,27 +166,39 @@ function Question<T>({
   }
 
   return (
-    <Page title={title} intro={intro} actions={<Link to="/audit">All questions</Link>}>
-      <form className="form-row" onSubmit={ask} noValidate>
-        {fields.map((f) => {
-          const refused = tried ? problem(f, form[f.name] ?? '') : undefined;
-          return (
-            <TextField
-              key={f.name}
-              label={`${f.label}${f.kind === 'time' ? ' (UTC)' : ''}`}
-              type={f.kind === 'time' ? 'datetime-local' : 'text'}
-              mono
-              required={f.required}
-              value={form[f.name] ?? ''}
-              onChange={(event) => setForm((current) => ({ ...current, [f.name]: event.target.value }))}
-              {...(refused ? { error: refused } : f.hint ? { hint: f.hint } : {})}
-            />
-          );
-        })}
-        <div className="form-actions">
-          <Button type="submit" variant="primary">
-            Ask
-          </Button>
+    <Page
+      title={title}
+      intro={intro}
+      actions={
+        <LinkButton to="/audit" variant="ghost" size="sm">
+          All questions
+        </LinkButton>
+      }
+    >
+      <AuditSubnav />
+      <form className="p-audit-params p-stack-md" onSubmit={ask} noValidate>
+        <div className="p-form-grid">
+          {fields.map((f) => {
+            const refused = tried ? problem(f, form[f.name] ?? '') : undefined;
+            return (
+              <TextField
+                key={f.name}
+                label={`${f.label}${f.kind === 'time' ? ' (UTC)' : ''}`}
+                type={f.kind === 'time' ? 'datetime-local' : 'text'}
+                mono
+                required={f.required}
+                value={form[f.name] ?? ''}
+                onChange={(event) => setForm((current) => ({ ...current, [f.name]: event.target.value }))}
+                {...(refused ? { error: refused } : f.hint ? { hint: f.hint } : {})}
+              />
+            );
+          })}
+        </div>
+        <div className="p-form-actions">
+          <button type="submit" className="p-btn p-btn-primary">
+            <MagnifyingGlass size={16} weight="regular" aria-hidden="true" />
+            <span>Ask</span>
+          </button>
         </div>
       </form>
       {ready ? <Answer key={params.toString()} asked={asked} run={run} tooWide={tooWide} render={children} /> : null}
@@ -154,30 +219,28 @@ function Answer<T>({
 }) {
   const answer = useResource((signal) => run(asked, signal), []);
   return (
-    <section className="answer" aria-label="Answer" aria-live="polite">
-      {answer.status === 'loading' ? <Loading what="the answer" /> : null}
+    <section className="p-stack-md" aria-label="Answer" aria-live="polite">
+      {answer.status === 'loading' ? <Loading what="the answer" variant="table" /> : null}
       {answer.status === 'error' ? <ErrorNotice error={answer.error} onRetry={answer.reload} tooWide={tooWide} /> : null}
       {answer.status === 'ready' ? render(answer.data) : null}
     </section>
   );
 }
 
-const QUESTIONS = [
-  { to: '/audit/decisions', name: 'What applied', text: 'The decisions that applied to a repository, a path and an environment at a time, as the registry knew them at another.' },
-  { to: '/audit/beliefs', name: 'What changed', text: 'How the registry\'s belief about a subject changed between two times.' },
-  { to: '/audit/merges', name: 'At a merge', text: 'The decisions that applied when a change merged.' },
-  { to: '/audit/supersessions', name: 'Supersessions', text: 'The chain of decisions that replaced one another.' },
-  { to: '/audit/waivers', name: 'Waivers ending soon', text: 'The waivers that end within 14 days.' },
-] as const;
-
 export function AuditIndexView() {
   return (
     <Page title="Audit" intro="Five questions the registry answers for an auditor. Every answer is for a time and for what the registry knew then.">
-      <ul className="cards cards-grid">
+      <ul className="p-audit-grid">
         {QUESTIONS.map((question) => (
-          <li key={question.to} className="card">
-            <h2 className="card-title">
-              <Link to={question.to}>{question.name}</Link>
+          <li key={question.to} className="p-audit-card">
+            <div className="p-row-gap">
+              <span className="p-tab-count">{question.code}</span>
+            </div>
+            <h2 className="p-queue-title">
+              <Link to={question.to} className="p-sitemap-link">
+                <span>{question.name}</span>
+                <ArrowRight size={16} weight="regular" aria-hidden="true" />
+              </Link>
             </h2>
             <p className="muted">{question.text}</p>
           </li>
@@ -237,48 +300,68 @@ function Beliefs({ data }: { data: AuditBeliefs }) {
     return <EmptyState title="Nothing changed between these times." />;
   }
   return (
-    <>
-      <h2 className="queue-title">Added</h2>
-      {data.added.length === 0 ? <p className="muted">No decision was added.</p> : <DecisionRows decisions={data.added} caption="Decisions added" />}
-      <h2 className="queue-title">Removed</h2>
-      {data.removed.length === 0 ? <p className="muted">No decision was removed.</p> : <DecisionRows decisions={data.removed} caption="Decisions removed" />}
-      <h2 className="queue-title">Changed</h2>
-      {data.changed.length === 0 ? (
-        <p className="muted">No decision changed.</p>
-      ) : (
-        <TableWrap>
-          <table className="table">
-            <caption className="sr-only">Decisions that changed</caption>
-            <thead>
-              <tr>
-                <th scope="col">Decision</th>
-                <th scope="col">Then</th>
-                <th scope="col">Now</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.changed.map((change) => {
-                const then = summarize(change.then);
-                const now = summarize(change.now);
-                return (
-                  <tr key={change.id}>
-                    <td>
-                      <Link to={decisionPath(change.id)}>{now.title}</Link>
-                    </td>
-                    <td>
-                      <DecisionStatus status={then.status} /> <span className="muted mono">version {then.version}</span>
-                    </td>
-                    <td>
-                      <DecisionStatus status={now.status} /> <span className="muted mono">version {now.version}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </TableWrap>
-      )}
-    </>
+    <div className="p-stack-lg">
+      <section className="p-section">
+        <div className="p-section-head">
+          <h2 className="p-section-title">Added</h2>
+        </div>
+        {data.added.length === 0 ? <p className="muted">No decision was added.</p> : <DecisionRows decisions={data.added} caption="Decisions added" />}
+      </section>
+
+      <section className="p-section">
+        <div className="p-section-head">
+          <h2 className="p-section-title">Removed</h2>
+        </div>
+        {data.removed.length === 0 ? <p className="muted">No decision was removed.</p> : <DecisionRows decisions={data.removed} caption="Decisions removed" />}
+      </section>
+
+      <section className="p-section">
+        <div className="p-section-head">
+          <h2 className="p-section-title">Changed</h2>
+        </div>
+        {data.changed.length === 0 ? (
+          <p className="muted">No decision changed.</p>
+        ) : (
+          <TableWrap>
+            <table className="p-table">
+              <caption className="p-sr-only">Decisions that changed</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Decision</th>
+                  <th scope="col">Then</th>
+                  <th scope="col">Now</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.changed.map((change) => {
+                  const then = summarize(change.then);
+                  const now = summarize(change.now);
+                  return (
+                    <tr key={change.id}>
+                      <td>
+                        <Link to={decisionPath(change.id)}>{now.title}</Link>
+                      </td>
+                      <td>
+                        <div className="p-row-gap">
+                          <DecisionStatus status={then.status} compact />
+                          <span className="muted mono">version {then.version}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="p-row-gap">
+                          <DecisionStatus status={now.status} compact />
+                          <span className="muted mono">version {now.version}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -304,10 +387,10 @@ export function AuditMergesView() {
       }
     >
       {(data) => (
-        <>
+        <div className="p-stack-lg">
           <Decisions decisions={data.decisions} caption="Decisions at the merge" />
           <MergeVerdicts verdicts={data.verdicts} />
-        </>
+        </div>
       )}
     </Question>
   );
@@ -320,8 +403,10 @@ export function AuditMergesView() {
  */
 function MergeVerdicts({ verdicts }: { verdicts: StoredVerdict[] | null }) {
   return (
-    <section aria-label="Verdicts from CI">
-      <h2 className="queue-title">Verdicts from CI on this commit</h2>
+    <section className="p-section" aria-label="Verdicts from CI">
+      <div className="p-section-head">
+        <h2 className="p-section-title">Verdicts from CI on this commit</h2>
+      </div>
       {verdicts === null ? (
         <Notice title="Unknown, not clean">
           No CI run on this commit had been stored by the time asked about. Nothing passed and nothing failed. A run that finished after the merge needs a later
@@ -331,8 +416,8 @@ function MergeVerdicts({ verdicts }: { verdicts: StoredVerdict[] | null }) {
         <p className="muted">The runs on this commit reported no decision check.</p>
       ) : (
         <TableWrap>
-          <table className="table">
-            <caption className="sr-only">Verdicts of the runs on the commit</caption>
+          <table className="p-table">
+            <caption className="p-sr-only">Verdicts of the runs on the commit</caption>
             <thead>
               <tr>
                 <th scope="col">Decision</th>
@@ -342,7 +427,9 @@ function MergeVerdicts({ verdicts }: { verdicts: StoredVerdict[] | null }) {
                 <th scope="col">Check</th>
                 <th scope="col">Environment</th>
                 <th scope="col">Run</th>
-                <th scope="col">Evaluated</th>
+                <th scope="col" className="p-col-ts">
+                  Evaluated
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -355,13 +442,13 @@ function MergeVerdicts({ verdicts }: { verdicts: StoredVerdict[] | null }) {
                     <VerdictReading verdict={verdict} />
                   </td>
                   <td>{verdict.mode}</td>
-                  <td className="mono">{verdict.violations}</td>
+                  <td className="p-cell-num">{verdict.violations}</td>
                   <td>{verdict.check}</td>
                   <td className="mono">{verdict.env === '' ? 'none' : verdict.env}</td>
                   <td>
                     <ExternalLink href={verdict.run_url}>{`${verdict.run_id}.${verdict.run_attempt}`}</ExternalLink>
                   </td>
-                  <td className="mono">{formatTime(verdict.evaluated_at)}</td>
+                  <td className="p-cell-ts">{formatTime(verdict.evaluated_at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -391,70 +478,91 @@ export function AuditSupersessionsView() {
 function Chain({ chain }: { chain: AuditChain }) {
   if (chain.links.length === 0 && chain.versions.length === 0) return <EmptyState title="This decision has no supersession chain." />;
   return (
-    <>
-      <h2 className="queue-title">Links</h2>
-      {chain.links.length === 0 ? (
-        <p className="muted">Nothing supersedes this decision, and it supersedes nothing.</p>
-      ) : (
+    <div className="p-stack-lg">
+      <section className="p-section">
+        <div className="p-section-head">
+          <h2 className="p-section-title">Links</h2>
+        </div>
+        {chain.links.length === 0 ? (
+          <p className="muted">Nothing supersedes this decision, and it supersedes nothing.</p>
+        ) : (
+          <TableWrap>
+            <table className="p-table">
+              <caption className="p-sr-only">Supersession links</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="p-col-id">
+                    Replaced
+                  </th>
+                  <th scope="col" className="p-col-id">
+                    By
+                  </th>
+                  <th scope="col" className="p-col-ts">
+                    From
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {chain.links.map((link) => (
+                  <tr key={link.id}>
+                    <td className="p-cell-id">
+                      <Link to={decisionPath(link.from)} className="mono">
+                        {shortId(link.from)}
+                      </Link>
+                    </td>
+                    <td className="p-cell-id">
+                      <Link to={decisionPath(link.to)} className="mono">
+                        {shortId(link.to)}
+                      </Link>
+                    </td>
+                    <td className="p-cell-ts">{formatTime(link.effective_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
+
+      <section className="p-section">
+        <div className="p-section-head">
+          <h2 className="p-section-title">Versions</h2>
+        </div>
         <TableWrap>
-          <table className="table">
-            <caption className="sr-only">Supersession links</caption>
+          <table className="p-table">
+            <caption className="p-sr-only">Versions of the decisions in the chain</caption>
             <thead>
               <tr>
-                <th scope="col">Replaced</th>
-                <th scope="col">By</th>
-                <th scope="col">From</th>
+                <th scope="col" className="p-col-id">
+                  Decision
+                </th>
+                <th scope="col">Version</th>
+                <th scope="col" className="p-col-ts">
+                  Valid from
+                </th>
+                <th scope="col" className="p-col-ts">
+                  Valid to
+                </th>
               </tr>
             </thead>
             <tbody>
-              {chain.links.map((link) => (
-                <tr key={link.id}>
-                  <td>
-                    <Link to={decisionPath(link.from)} className="mono">
-                      {shortId(link.from)}
+              {chain.versions.map((version) => (
+                <tr key={`${version.decision_id}@${version.version}`}>
+                  <td className="p-cell-id">
+                    <Link to={decisionPath(version.decision_id)} className="mono">
+                      {shortId(version.decision_id)}
                     </Link>
                   </td>
-                  <td>
-                    <Link to={decisionPath(link.to)} className="mono">
-                      {shortId(link.to)}
-                    </Link>
-                  </td>
-                  <td className="mono">{formatTime(link.effective_at)}</td>
+                  <td className="p-cell-num">{version.version}</td>
+                  <td className="p-cell-ts">{formatTime(version.valid_from)}</td>
+                  <td className="p-cell-ts">{version.valid_to ? formatTime(version.valid_to) : 'open'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableWrap>
-      )}
-      <h2 className="queue-title">Versions</h2>
-      <TableWrap>
-        <table className="table">
-          <caption className="sr-only">Versions of the decisions in the chain</caption>
-          <thead>
-            <tr>
-              <th scope="col">Decision</th>
-              <th scope="col">Version</th>
-              <th scope="col">Valid from</th>
-              <th scope="col">Valid to</th>
-            </tr>
-          </thead>
-          <tbody>
-            {chain.versions.map((version) => (
-              <tr key={`${version.decision_id}@${version.version}`}>
-                <td>
-                  <Link to={decisionPath(version.decision_id)} className="mono">
-                    {shortId(version.decision_id)}
-                  </Link>
-                </td>
-                <td className="mono">{version.version}</td>
-                <td className="mono">{formatTime(version.valid_from)}</td>
-                <td className="mono">{version.valid_to ? formatTime(version.valid_to) : 'open'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableWrap>
-    </>
+      </section>
+    </div>
   );
 }
 
@@ -478,27 +586,33 @@ function EndingWaivers({ data }: { data: AuditWaivers }) {
   if (data.waivers.length === 0) return <EmptyState title="No waiver ends within 14 days." />;
   return (
     <TableWrap>
-      <table className="table">
-        <caption className="sr-only">Waivers ending soon</caption>
+      <table className="p-table">
+        <caption className="p-sr-only">Waivers ending soon</caption>
         <thead>
           <tr>
             <th scope="col">Ticket</th>
-            <th scope="col">Decision</th>
-            <th scope="col">Scope</th>
-            <th scope="col">Ends</th>
+            <th scope="col" className="p-col-id">
+              Decision
+            </th>
+            <th scope="col" className="p-col-id">
+              Scope
+            </th>
+            <th scope="col" className="p-col-ts">
+              Ends
+            </th>
           </tr>
         </thead>
         <tbody>
           {data.waivers.map((waiver) => (
             <tr key={waiver.id}>
               <td className="mono">{waiver.ticket_ref}</td>
-              <td>
+              <td className="p-cell-id">
                 <Link to={decisionPath(waiver.decision_id)} className="mono">
                   {shortId(waiver.decision_id)}
                 </Link>
               </td>
-              <td className="mono">{shortId(waiver.scope_id)}</td>
-              <td className="mono">{formatTime(waiver.expires_at)}</td>
+              <td className="p-cell-id">{shortId(waiver.scope_id)}</td>
+              <td className="p-cell-ts">{formatTime(waiver.expires_at)}</td>
             </tr>
           ))}
         </tbody>

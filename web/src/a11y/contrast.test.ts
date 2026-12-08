@@ -87,13 +87,17 @@ const text: [string, string, string][] = [
   ['pending pill', '--on-pietra', '--pietra'],
   ['error notice', '--ink', '--carminio-soft'],
   ['current navigation item', '--ink', '--rosa-soft'],
+  ['sidebar and sunken header text', '--ink', '--surface-sunken'],
+  ['verified notice text', '--menta-strong', '--menta-soft'],
 ];
 
 const ui: [string, string, string][] = [
   ['focus ring on the page', '--focus', '--surface'],
   ['focus ring on a card', '--focus', '--surface-raised'],
+  ['focus ring on the sidebar rail', '--focus', '--surface-sunken'],
   ['input and button border', '--line-strong', '--surface-raised'],
   ['button border on the page', '--line-strong', '--surface'],
+  ['control border on the sidebar rail', '--line-strong', '--surface-sunken'],
   ['current navigation bar', '--fucsia', '--rosa-soft'],
   ['verifying status border', '--menta-strong', '--menta-soft'],
   ['invalid input border', '--carminio', '--surface-raised'],

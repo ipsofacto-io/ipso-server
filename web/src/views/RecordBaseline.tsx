@@ -1,10 +1,10 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { ArrowLeft } from '@phosphor-icons/react';
+import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { calls } from '../api/calls';
 import { useResource, useWrite } from '../api/hooks';
 import type { BaselineRequest } from '../api/types';
-import { Button, TextField } from '../brand';
 import { DecisionPicker, loadAllDecisions } from '../components/DecisionPicker';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { LinkButton } from '../components/LinkButton';
@@ -21,7 +21,10 @@ const CONFLICT =
   'The decision needs its grandfather terms first, which the supersession page records. A decision has one baseline for a repository, and a recorded baseline cannot be changed.';
 
 /** The file the person chose: being read, refused with the reason, or read and ready to send. */
-type Picked = { name: string; status: 'reading' } | { name: string; status: 'refused'; error: string } | { name: string; status: 'ready'; file: BaselineExport };
+type Picked =
+  | { name: string; status: 'reading' }
+  | { name: string; status: 'refused'; error: string }
+  | { name: string; status: 'ready'; file: BaselineExport };
 
 /**
  * Records the fingerprints of one repository for a decision that has grandfather terms (ADR-0121). The file is the
@@ -40,6 +43,8 @@ export function RecordBaselineView() {
   // A later choice of file wins over a read that is still running.
   const reads = useRef(0);
   const done = useFocusOnMount<HTMLDivElement>();
+  const repoId = useId();
+  const fileId = useId();
 
   const all = decisions.status === 'ready' ? decisions.data : [];
   const chosen = all.find((decision) => decision.id === decisionId);
@@ -76,7 +81,11 @@ export function RecordBaselineView() {
     }
     if (read !== reads.current) return;
     const result = readExport(text);
-    setPicked(result.ok ? { name: plain(next.name), status: 'ready', file: result.value } : { name: plain(next.name), status: 'refused', error: result.error });
+    setPicked(
+      result.ok
+        ? { name: plain(next.name), status: 'ready', file: result.value }
+        : { name: plain(next.name), status: 'refused', error: result.error },
+    );
   }
 
   async function submit(event: FormEvent) {
@@ -100,78 +109,144 @@ export function RecordBaselineView() {
         <div ref={done} tabIndex={-1}>
           <Notice title="Baseline recorded.">
             <p>
-              {count.toLocaleString('en-US')} fingerprints are recorded for {recorded} under {summary?.title ?? `decision ${shortId(decisionId)}`}.
+              {count.toLocaleString('en-US')} fingerprints are recorded for {recorded} under{' '}
+              {summary?.title ?? `decision ${shortId(decisionId)}`}.
             </p>
             <p>The grandfather terms of the decision say how long the baseline counts. It cannot be changed from the app.</p>
           </Notice>
         </div>
-        <div className="actions">
+        <div className="p-form-actions">
           <LinkButton to={decisionPath(decisionId)} variant="primary">
             Open the decision
           </LinkButton>
-          <Button onClick={again}>Record another repository</Button>
+          <button type="button" className="p-btn p-btn-secondary" onClick={again}>
+            Record another repository
+          </button>
         </div>
       </Page>
     );
   }
 
+  const backTarget = decisionId === '' ? '/decisions' : decisionPath(decisionId);
+  const fileHint =
+    picked?.status === 'ready'
+      ? `${picked.name} holds ${picked.file.fingerprints.length.toLocaleString('en-US')} fingerprints.`
+      : 'The file that ipso baseline export wrote, at most 8 MiB.';
+
   return (
-    <Page title={TITLE} intro="Record the fingerprints of the violations that already exist in one repository, so the grandfather terms of a decision have a baseline to apply.">
-      {decisions.status === 'loading' ? <Loading what="decisions" /> : null}
+    <Page
+      title={TITLE}
+      intro="Record the fingerprints of the violations that already exist in one repository, so the grandfather terms of a decision have a baseline to apply."
+      actions={
+        <LinkButton to={backTarget} variant="ghost" size="sm">
+          <ArrowLeft size={16} weight="regular" aria-hidden="true" />
+          {decisionId === '' ? 'All decisions' : 'Back to decision'}
+        </LinkButton>
+      }
+    >
+      {decisions.status === 'loading' ? <Loading what="decisions" variant="stack" /> : null}
       {decisions.status === 'error' ? <ErrorNotice error={decisions.error} onRetry={decisions.reload} /> : null}
       {decisions.status === 'ready' ? (
-        <form className="form" onSubmit={submit} noValidate>
-          <fieldset className="fieldset" disabled={sending}>
-            <legend className="ip-label">The baseline</legend>
-            <DecisionPicker
-              label="Decision"
-              hint="It needs its grandfather terms first."
-              decisions={decisions.data}
-              value={decisionId}
-              error={shown.decisionId}
-              onChange={setDecisionId}
-            />
-            <TextField
-              label="Repository"
-              mono
-              value={repo}
-              error={shown.repo}
-              hint="A lowercase owner/name, such as acme/payments. A baseline holds one repository."
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setRepo(event.target.value)}
-            />
-            <TextField
-              label="Baseline file"
-              type="file"
-              accept=".json,application/json"
-              error={shown.file}
-              hint={
-                picked?.status === 'ready'
-                  ? `${picked.name} holds ${picked.file.fingerprints.length.toLocaleString('en-US')} fingerprints.`
-                  : 'The file that ipso baseline export wrote, at most 8 MiB.'
-              }
-              onChange={choose}
-            />
-            <p className="muted">
-              In the checkout of the repository, run <code>ipso baseline export {edrId ?? '<EDR id of the decision>'} &gt; baseline-export.json</code> and choose that file. It holds fingerprints and no salt, and nothing else leaves the checkout.
-            </p>
+        <form className="p-form" onSubmit={submit} noValidate>
+          <fieldset className="p-form-section" disabled={sending}>
+            <legend className="p-form-legend">Decision and repository</legend>
+            <div className="p-form-grid">
+              <DecisionPicker
+                label="Decision"
+                hint="It needs its grandfather terms first."
+                decisions={decisions.data}
+                value={decisionId}
+                error={shown.decisionId}
+                onChange={setDecisionId}
+              />
+              <div className={shown.repo ? 'p-field p-field-invalid' : 'p-field'}>
+                <label className="p-field-label" htmlFor={repoId}>
+                  Repository
+                </label>
+                <input
+                  id={repoId}
+                  type="text"
+                  className="p-input p-input-mono"
+                  value={repo}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={shown.repo ? true : undefined}
+                  aria-describedby={shown.repo ? `${repoId}-err` : `${repoId}-hint`}
+                  onChange={(event) => setRepo(event.target.value)}
+                />
+                {shown.repo ? (
+                  <div id={`${repoId}-err`} className="p-field-error">
+                    {shown.repo}
+                  </div>
+                ) : (
+                  <div id={`${repoId}-hint`} className="p-field-hint">
+                    A lowercase owner/name, such as acme/payments. A baseline holds one repository.
+                  </div>
+                )}
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset className="p-form-section" disabled={sending}>
+            <legend className="p-form-legend">Baseline export file</legend>
+            <div className={shown.file ? 'p-field p-field-invalid' : 'p-field'}>
+              <label className="p-field-label" htmlFor={fileId}>
+                Baseline file
+              </label>
+              <input
+                id={fileId}
+                type="file"
+                accept=".json,application/json"
+                className="p-input"
+                aria-invalid={shown.file ? true : undefined}
+                aria-describedby={shown.file ? `${fileId}-err` : `${fileId}-hint`}
+                onChange={choose}
+              />
+              {shown.file ? (
+                <div id={`${fileId}-err`} className="p-field-error">
+                  {shown.file}
+                </div>
+              ) : (
+                <div id={`${fileId}-hint`} className="p-field-hint">
+                  {fileHint}
+                </div>
+              )}
+            </div>
+            <div className="p-inline-editor">
+              <p className="p-field-hint">
+                In the checkout of the repository, run{' '}
+                <code className="mono">{`ipso baseline export ${edrId ?? '<EDR id of the decision>'} > baseline-export.json`}</code>{' '}
+                and choose that file. It holds fingerprints and no salt, and nothing else leaves the checkout.
+              </p>
+            </div>
           </fieldset>
 
           {write.status === 'failed' ? (
-            <ErrorNotice error={write.error} conflict={CONFLICT} invalid="Check the repository name and the file." tooLarge={TOO_LARGE} />
+            <ErrorNotice
+              error={write.error}
+              conflict={CONFLICT}
+              invalid="Check the repository name and the file."
+              tooLarge={TOO_LARGE}
+            />
           ) : null}
 
-          <p>
-            <strong>A baseline is recorded once.</strong> A decision has one baseline for a repository, and the app cannot change or remove it. Check the repository and the file first.
-          </p>
-          <div className="actions">
-            <Button type="submit" variant="primary" disabled={sending}>
-              {sending ? 'Recording' : 'Record the baseline'}
-            </Button>
-            <LinkButton to={decisionId === '' ? '/decisions' : decisionPath(decisionId)} variant="quiet">
+          <Notice tone="info">
+            <p>
+              <strong>A baseline is recorded once.</strong> A decision has one baseline for a repository, and the app
+              cannot change or remove it. Check the repository and the file first.
+            </p>
+          </Notice>
+
+          <div className="p-form-actions">
+            <LinkButton to={backTarget} variant="ghost">
+              <ArrowLeft size={16} weight="regular" aria-hidden="true" />
               Cancel
             </LinkButton>
+            <div className="p-form-actions-right">
+              <button type="submit" className="p-btn p-btn-primary" disabled={sending}>
+                {sending ? 'Recording' : 'Record the baseline'}
+              </button>
+            </div>
           </div>
         </form>
       ) : null}
