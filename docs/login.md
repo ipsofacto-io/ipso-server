@@ -10,7 +10,7 @@ A local password, or a tenant taken from the browser, would be a second account 
 
 ## Before you start
 
-Sign-in is off until `IPSO_PUBLIC_URL` and `IPSO_LOGIN_PROVIDERS` are set together. The bearer tokens of the API and of remote MCP are unchanged. A request with an `Authorization` header is always a bearer call.
+Sign-in is on only when `IPSO_PUBLIC_URL` and `IPSO_LOGIN_PROVIDERS` are both set. Setting one of them without the other stops `ipso-server --role=api`. The bearer tokens of the API and of remote MCP are unchanged. A request with an `Authorization` header is always a bearer call.
 
 ## Solution
 
