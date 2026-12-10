@@ -1,10 +1,24 @@
 # Sign in with an identity provider
 
+## Context
+
+A person signs in to the control plane in a browser through an identity provider: Google, Microsoft, GitHub, or the provider of a self-hosted install. ipso-server is a relying party and nothing more (ADR-0099).
+
+## Problem
+
+A local password, or a tenant taken from the browser, would be a second account system. The session has to be the server's own, and the provider has to stay the only place a password lives.
+
+## Before you start
+
+Sign-in is on only when `IPSO_PUBLIC_URL` and `IPSO_LOGIN_PROVIDERS` are both set. Setting one of them without the other stops `ipso-server --role=api`. The bearer tokens of the API and of remote MCP are unchanged. A request with an `Authorization` header is always a bearer call.
+
+## Solution
+
 A person signs in to the control plane in a browser through an identity provider: Google, Microsoft, GitHub, or the provider of a self-hosted install. ipso-server is a relying party and nothing more (ADR-0099). It runs the authorization code flow with PKCE, `state`, and a nonce, then keeps a session of its own. It stores no password and no profile, so there are no local accounts. Multi-factor authentication is the provider's policy: 2-Step Verification in Google Workspace, Conditional Access in Entra ID, or the rules of your own provider.
 
 The bearer tokens of the API and of remote MCP are unchanged. A request that carries an `Authorization` header is always a bearer call. The session cookie is read only when there is no such header, and only when sign-in is configured.
 
-## Turn it on
+### Turn it on
 
 Two settings of `ipso-server --role=api` turn on sign-in, and they are set together or not at all.
 
@@ -23,7 +37,7 @@ Each provider has an `id`, which is the last part of its redirect URI: `{IPSO_PU
 
 The process refuses to start when a provider cannot be discovered over https, when two providers share an id or an issuer, when there is more than one GitHub provider, when a `client_id` equals the audience of the API or of remote MCP, or when the public URL is not an origin. A provider that is down at start stops the process, so a login that does not work is never served.
 
-## Register the application
+### Register the application
 
 Sign-in asks for no scope other than `openid`, and GitHub for none at all.
 
@@ -32,7 +46,7 @@ Sign-in asks for no scope other than `openid`, and GitHub for none at all.
 - **GitHub.** Create an OAuth App with the callback URL `{IPSO_PUBLIC_URL}/auth/callback/github`. The subject is the numeric id of the user and never the user name, which can be renamed. The callback must carry `iss` `https://github.com/login/oauth`. The issuer stored for the person stays `https://github.com`. GitHub cannot assert MFA in a token. A deployment that must enforce MFA leaves GitHub off or binds only members of an organization that requires two-factor authentication. GitHub Enterprise Server is not supported.
 - **Your own provider.** Any OpenID Connect provider that publishes metadata at `/.well-known/openid-configuration` (or RFC 8414) and keys over https works. Register `{IPSO_PUBLIC_URL}/auth/callback/{id}` with it. The local stack uses Dex this way.
 
-## Invite a person
+### Invite a person
 
 A sign-in becomes a session only for a login the tenant has bound to a person (ADR-0093). `ipso-server tenant create` binds the first person of a tenant ([docs/tenants.md](tenants.md)), and an admin invites everyone after that (ADR-0127).
 
@@ -67,7 +81,7 @@ COMMIT;
 
 A login of an agent cannot start a browser session.
 
-## What a session is
+### What a session is
 
 - `GET /auth/providers` lists the providers the server is configured with, as `{"providers":[{"id":"dex","kind":"oidc"}]}`, so the sign-in page of the web app can link to each. It needs no session, names no issuer, client id or secret, and has a rate limit of its own, so reading it never spends the bucket of the callbacks.
 - `GET /auth/login/{id}` sends the browser to the provider and keeps the state of the attempt in the cookie `__Host-ipso-login` for ten minutes.
@@ -85,7 +99,7 @@ A session belongs to one tenant. In single-tenant mode (`IPSO_TENANT_ID`), each 
 
 If you remove the providers, cookies are ignored at once.
 
-## Limits to know
+### Limits to know
 
 - Logout does not sign the person out of the provider.
 - The cookie is SameSite=Strict, and the redirect to `/` after a sign-in follows a navigation that began at the provider, so a browser may load that first page without the cookie. A page that needs the session on its first request should fetch it from the same origin once loaded, and every such fetch carries the cookie. The web app does that: it loads, then asks.
@@ -93,7 +107,7 @@ If you remove the providers, cookies are ignored at once.
 - The `__Host-` cookies need https. For development, open exactly the origin in `IPSO_PUBLIC_URL`: `localhost` and `127.0.0.1` are different hosts to a cookie, and Safari does not accept a Secure cookie over plain http.
 - A provider that sends keys of its own on the callback is fine. Google adds `scope`, `authuser`, and `prompt`. A `state` or `code` that is repeated is refused.
 
-## When a sign-in fails
+### When a sign-in fails
 
 A client that does not ask for a page gets a short code, and the log says where it stopped, never what the provider sent. A browser asks for HTML, and `GET /auth/callback/{id}` then answers 303 to `/signin` with that same code in the fragment (`#code=invalid_login`). The fragment is not a request the server sees again. Only `unknown_login` adds `issuer` and `subject`, taken from the verified login. The page reads them, removes the fragment from the address, and says in words what to do. `Cache-Control` stays `no-store`. No answer carries a token or a `return_to`. An empty `Accept`, `*/*`, or JSON ahead of HTML keeps the JSON.
 
@@ -105,7 +119,7 @@ A client that does not ask for a page gets a short code, and the log says where 
 - `forbidden` (403): the login belongs to an agent.
 - `rate_limited` (429): too many sign-ins or lookups on this process. Wait for `Retry-After`.
 
-## Check a real provider
+### Check a real provider
 
 CI proves the generic OpenID Connect path against Dex and each provider's quirks against fakes, but it holds no real client credentials. After you register an application, check it once:
 
@@ -114,6 +128,18 @@ CI proves the generic OpenID Connect path against Dex and each provider's quirks
 3. Sign in with an account you did not bind. A browser ends on the sign-in page, which names the issuer and the subject and starts no session. A client that asks for JSON, or names no `Accept`, still sees 403 `unknown_login` with those two values. Make an invitation, open its link in a private window, sign in with that account, and see the person bound, with the invitation gone.
 4. Sign out with `fetch('/auth/logout', {method: 'POST'})` from the console of that origin and see `/v1/scopes` answer 401.
 
-## SAML and SCIM
+### SAML and SCIM
 
 SAML sign-in and SCIM provisioning are enterprise features (ADR-0131). This binary does not mount them. A provider of kind `saml` is refused at startup unless the enterprise command registered that kind and a license grants `sso.saml`. When the key is not granted, the process still starts and those routes stay unmounted. An IdP group can also map to a decision owner team (ADR-0132). This binary stores that membership and does not mount the route, and the membership does not grant the decision-owner role.
+
+## Check the result
+
+A browser that finishes the provider's flow has a session. A bearer call does not read the session cookie. A refused callback returns to the sign-in page, which says why.
+
+## Limits
+
+The server stores no password and no profile, so there are no local accounts. Multi-factor authentication is the provider's policy. SAML and SCIM are not this flow.
+
+## Next
+
+How to turn it on, register the application, and invite a person is under those headings. SAML and SCIM is the last part of the solution.

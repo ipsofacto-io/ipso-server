@@ -1,8 +1,22 @@
 # GitHub App
 
+## Context
+
+`ipso-server webhooks` is the service behind the ipso GitHub App. The contract is ADR-0061 in `ipsofacto-io/ipso-spec`. It validates the decision files of a change and annotates the invalid ones in a check run. It does not run engine checks, which stay with [`ipso-action`](https://github.com/ipsofacto-io/ipso-action).
+
+## Problem
+
+A GitHub App with a wider permission set, or an installation that is not bound to a tenant, would read or write a repository the service has no decision for.
+
+## Before you start
+
+Registration is in the browser, under the organization's GitHub Apps settings. Use the settings in Register the App. The service reads them back at start and refuses to run on any other permission set.
+
+## Solution
+
 `ipso-server webhooks` is the service behind the ipso GitHub App. The contract is ADR-0061 in `ipsofacto-io/ipso-spec`, which ADR-0101 supersedes in one point: the service opens the database as the application role to ask which tenant owns the installation of a delivery. ADR-0103 supersedes ADR-0101 in one more point: when an LLM gateway is configured, the service also writes decision proposals and token use for that tenant. It validates the decision files of a change and annotates the invalid ones in a check run. It does not run engine checks, which stay with [`ipso-action`](https://github.com/ipsofacto-io/ipso-action).
 
-## Register the App
+### Register the App
 
 Registration happens in the browser, under the organization's **Settings > Developer settings > GitHub Apps > New GitHub App**. Use exactly these settings. The service reads them back at start and refuses to run on any other permission set.
 
@@ -21,7 +35,7 @@ Do not add any other permission. An ADR comes first for anything beyond section 
 
 Then generate a private key and keep it in your secret store.
 
-## Bind an installation to its tenant
+### Bind an installation to its tenant
 
 A delivery names an installation and no tenant, and the service takes the tenant from the database and never from the payload. An installation that no tenant owns is refused with 403 and starts nothing. After the App is installed on an account, find the installation id in the URL of its settings page (`https://github.com/settings/installations/<id>` for a user account, `https://github.com/organizations/<org>/settings/installations/<id>` for an organization), and bind it:
 
@@ -34,7 +48,7 @@ ipso-server tenant bind-installation --tenant <tenant id> --installation <id> --
 
 The command asks GitHub, as the App, which account the installation is on, and binds nothing unless it belongs to this App and its account is the `--account` you gave. An installation belongs to one tenant: a second tenant's bind is refused, and binding the same pair again changes nothing. A tenant may hold several installations. `ipso-server tenant offboard` removes a tenant's bindings, and the service removes the binding of an installation that its account uninstalls (ADR-0125). A delivery that GitHub refused before the bind can be redelivered from the App's advanced settings. The same binding decides which tenant the verdicts of a CI job are stored under ([docs/verdicts.md](verdicts.md)).
 
-## Run the service
+### Run the service
 
 ```sh
 IPSO_DATABASE_URL=postgres://ipso_app:...@db.example/ipso \
@@ -56,7 +70,7 @@ ipso-server webhooks
 
 The listener speaks plain HTTP, so put TLS and a rate limit in front of it. `GET /healthz` answers 204. It says nothing about GitHub.
 
-## Turn on decision proposals
+### Turn on decision proposals
 
 A merged pull request can leave pending decision proposals in the inbox of its tenant (ADR-0062, ADR-0103). Set `IPSO_GATEWAY_CONFIG` to a file like this one, and the key of each route in the variable it names:
 
@@ -76,7 +90,7 @@ When a pull request merges, the service reads its body, conversation comments, r
 
 The job runs on two workers of its own, so a slow model never delays a check run, and it is bounded to 15 minutes. A job that fails, such as one over the tenant's budget or one whose routes are all down, is forgotten, and a redelivery from the App's advanced settings runs it again. The comments already turned into proposals are not sent again. The log of a finished job holds counts only.
 
-## Turn on llm-advisory checks
+### Turn on llm-advisory checks
 
 A decision can carry an `llm-advisory` check, which no engine can codify. With `IPSO_GATEWAY_CONFIG` set, the service evaluates those checks on the open pull requests of each repository a tenant names in `advisory_repositories` of `PUT /v1/llm-policy` on the api role, and stores one advisory verdict per check and head commit (ADR-0174). The list is the only switch, and it is empty for every tenant until an admin sets it: a repository that is not on it mints no token, reads nothing and sends nothing. This is the first path that sends source code to a model, as diff hunks, so name only repositories whose code may go to the routes of your gateway.
 
@@ -88,7 +102,7 @@ When at least one advisory verdict exists for the head commit, the service publi
 
 The job runs on one worker of its own, apart from the check runs and the merged pull requests, and is bounded to 15 minutes. When its queue of 64 is full, the job is dropped and logged and the check run of the delivery still runs. It spends the tenant's one monthly budget, which proposals and their relation hints share. The log of a finished job holds counts and the repository id only.
 
-## Check the sandbox install
+### Check the sandbox install
 
 1. Install the App on one repository of a sandbox organization, and bind the installation to a tenant as above.
 2. Open a pull request that adds an invalid file under `docs/decisions/`, such as one holding only `not a record`.
@@ -96,7 +110,7 @@ The job runs on one worker of its own, apart from the check runs and the merged 
 4. Fix the file and push. The check passes.
 5. Add any permission to the App and restart the service. It refuses to start.
 
-## What happens on an event
+### What happens on an event
 
 | Event | Work |
 | --- | --- |
@@ -112,3 +126,15 @@ A delivery that would start work is answered 403 when its installation has no te
 GitHub sends `installation` events to every App, and an App cannot subscribe to them, so registering the App needs no setting for them. An uninstall is answered 202 when the binding is removed and when the installation had none. It is answered 503, and nothing is removed, when GitHub or the database cannot answer, or when GitHub still has the installation, so a failed removal can be redelivered. A suspended installation keeps its binding.
 
 A run that cannot finish concludes as a failure with fixed text, and the service log names the reason. A delivery that repeats within the last 4096 does no work, and a job that failed can be retried with a redelivery.
+
+## Check the result
+
+A pull request or a push on a bound installation gets a check run. Invalid decision files are annotated. Engine checks do not run here.
+
+## Limits
+
+ADR-0101 and ADR-0103 change how the installation maps to a tenant and when proposals are written. Do not add a permission this page does not list. An ADR comes first for anything beyond that set.
+
+## Next
+
+Register the App, bind the installation, and run the service are under those headings.

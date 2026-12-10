@@ -1,10 +1,24 @@
 # Install the control plane
 
+## Context
+
+The supported install is the Helm chart at `charts/ipso` and the Compose bundle at `deploy/bundle`. The file `compose.yaml` in the repository root is the laptop stack, with Dex and a test user, and it is not this install. The decisions are ADR-0140.
+
+## Problem
+
+A cluster install that creates its own Secret from chart values, or that runs an identity provider inside the chart, puts a credential and a login in the place this chart refuses to own.
+
+## Before you start
+
+You need Helm 4 and Kubernetes 1.29 or newer for the chart, or Docker Compose v2 for the bundle. The api process discovers an https identity provider at start. The chart and the bundle do not run one, and they do not create a person unless you ask them to.
+
+## Solution
+
 The supported install is the Helm chart at `charts/ipso` and the Compose bundle at `deploy/bundle`. The file `compose.yaml` in the repository root is the laptop stack, with Dex and a test user, and it is not this install. The decisions are ADR-0140.
 
 You need Helm 4 and Kubernetes 1.29 or newer for the chart, or Docker Compose v2 for the bundle. The api process discovers an https identity provider at start. The chart and the bundle do not run one, and they do not create a person unless you ask them to.
 
-## Chart values
+### Chart values
 
 | Value | Default | What it does |
 | --- | --- | --- |
@@ -28,7 +42,7 @@ You need Helm 4 and Kubernetes 1.29 or newer for the chart, or Docker Compose v2
 
 The front Service is ClusterIP. Ingress is not installed. Nothing in the default values is a password or a client secret.
 
-## Secret
+### Secret
 
 Create the Secret before `helm install`. With in-cluster PostgreSQL and a release named `ipso`, the database host is `ipso-postgresql` (the Service `{{ fullname }}-postgresql`).
 
@@ -59,7 +73,7 @@ kubectl create secret generic ipso-kek -n ipso --from-literal=tenant-kek="$(open
 
 Turn `bootstrap.enabled` off after the Job succeeds, upgrade, and delete `ipso-kek`. A later upgrade does not need the key.
 
-### Sealed Secrets
+#### Sealed Secrets
 
 The chart does not install a controller. You encrypt the Secret above and apply the result yourself. `existingSecret` is the name of the Secret the controller writes.
 
@@ -84,7 +98,7 @@ spec:
 
 `kubeseal` fills `encryptedData`. Leave the real values out of the chart and out of git.
 
-### External Secrets
+#### External Secrets
 
 The chart does not install External Secrets either. An `ExternalSecret` you apply can write the same Secret name:
 
@@ -112,7 +126,7 @@ spec:
 
 Add the password keys the same way when PostgreSQL runs in the cluster.
 
-## Install
+### Install
 
 ```sh
 helm upgrade --install ipso charts/ipso --namespace ipso --create-namespace \
@@ -133,7 +147,7 @@ To create the first person on that install, also set `bootstrap.enabled=true`, `
 
 `GET /healthz` on the front returns 204 after the api has passed its start gates: the application role, a tenant row, and the issuer's metadata. It does not check a token. Every other route still requires the issuer.
 
-## Network
+### Network
 
 Each chart pod is default-deny when `networkPolicy.enabled` is true. DNS is allowed. The api may reach pods in the release namespace, and TCP 443 on public addresses. Set `oidc.namespace` and `oidc.port` when the issuer is an in-cluster Service in another namespace: that opens TCP to pods in that namespace on that port, and it does not open the private ranges. The worker may reach PostgreSQL, and TCP 80 and 443 on public addresses, which is the premise probe. The migrate Job, the bootstrap Job, and the worker do not get the api's open namespace egress. Public allows exclude `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `169.254.0.0/16`.
 
@@ -141,7 +155,7 @@ kindnet does not enforce NetworkPolicy, and a default k3s install does not eithe
 
 The chart does not deploy `ipso-server webhooks`. That process is the one that should be allowed to reach a Git provider, and this chart does not grant the api or the worker a reason to hold GitHub App credentials.
 
-## Reindex
+### Reindex
 
 River's reindexer is off, because `ipso_app` does not own `river.river_job` and does not have `MAINTAIN`. Connect as `ipso_migrate`, or as another role that owns the table, and run:
 
@@ -151,7 +165,7 @@ REINDEX TABLE river.river_job;
 
 Do not run it as `ipso_app`. A worker killed while a sweep is running leaves that job `running`. River's rescuer moves it after about an hour. That skips one tick. The sweep reads what is due, so the notice is delayed and not lost. The worker's connection has to be a session connection. A transaction-mode pooler in front of PostgreSQL does not work.
 
-## Upgrade
+### Upgrade
 
 `helm upgrade` rolls the api and the worker with `maxUnavailable: 0` and runs the migrate Job again. Migrations are forward-only. Wait for the rollouts the same way as the install, and leave off `--wait`.
 
@@ -159,11 +173,11 @@ No chart version has been published, so there is no product N-2 yet. The support
 
 Publishing `oci://ghcr.io/ipsofacto-io/charts/ipso` and signing the image with keyless cosign are the release workflow, not this chart.
 
-## HSTS
+### HSTS
 
 Set `front.tls.enabled` to `true` when a proxy in front of the Service terminates TLS. The header is `Strict-Transport-Security: max-age=31536000`. The chart does not create a certificate or an Ingress.
 
-## Compose bundle
+### Compose bundle
 
 ```sh
 cp deploy/bundle/.env.example deploy/bundle/.env
@@ -180,7 +194,7 @@ For browser sign-in, set `IPSO_PUBLIC_URL` and `IPSO_LOGIN_PROVIDERS` on the api
 
 `docker compose -f deploy/bundle/compose.yaml down --volumes` removes the database.
 
-## Air-gapped bundle
+### Air-gapped bundle
 
 `ci / airgap` builds `ghcr.io/ipsofacto-io/ipso-server` from this repository and packs it with the PostgreSQL and nginx digests the chart already pins, the packaged chart, and `deploy/bundle` (ADR-0143). The tar also has a CycloneDX SBOM for each image, a sigstore bundle for each signature and each SBOM attestation, a signed `manifest.sha256` (`signatures/manifest.sigstore.json`) covering every non-bootstrap file in the tar (every file except `manifest.sha256` and `signatures/manifest.sigstore.json`, including `trusted-root.json`, the SBOMs, and the image and chart `.sigstore.json` bundles), the public Sigstore trusted root captured when the tar was built, and `airgap-values.yaml`, which sets only `image.digest`. Dex and the kind node are not in the tar. The job signs with keyless cosign 3.1.4, does not push to GHCR, and uploads the `ipso-airgap` artifact only on `push` to `main`. Publishing `oci://ghcr.io/ipsofacto-io/charts/ipso` stays the release workflow.
 
@@ -230,3 +244,15 @@ helm upgrade --install ipso chart/ipso-*.tgz --namespace ipso \
 ```
 
 `your-values.yaml` names the Secret, the tenant, and the issuer, as in the chart section above (`deploy/airgap/ci.sh` is a repository script outside `ipso-airgap.tar`: `verify` is the standalone operator verifier requiring only `cosign`, `python3`, and `unshare`, whereas `install` is a CI-only `kind` and Dex self-test harness that blocks TCP 80 and 443 on the test node; production air-gapped environments must enforce full perimeter network isolation independently). The Compose file in the tar has no build. Load those same three runnable images into Docker and start it with `--env-file deploy/bundle/.env`.
+
+## Check the result
+
+The release serves one tenant. The api answers on the service, and a bootstrap Job creates the tenant and its first person only when `bootstrap.enabled` is true.
+
+## Limits
+
+No server image is published yet, so a cluster install loads one you built and sets `image.digest`. The chart does not create a Secret and does not read passwords from values. The laptop Compose file is not this install.
+
+## Next
+
+Chart values, the Secret, and the install steps are under those headings. The laptop stack is [local-stack.md](local-stack.md).

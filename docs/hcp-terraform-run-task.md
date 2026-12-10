@@ -1,8 +1,22 @@
 # HCP Terraform run task
 
+## Context
+
+`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run. The contract is ADR-0065 in `ipsofacto-io/ipso-spec`.
+
+## Problem
+
+A run task that holds a database, or that evaluates an unsigned layout, would decide a plan from a policy the run can change.
+
+## Before you start
+
+The service has no database and no tenant data, and one service holds one bundle. Compile and sign the bundle in a job you trust, with the ipso CLI.
+
+## Solution
+
 `ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run. The contract is ADR-0065 in `ipsofacto-io/ipso-spec`. The service has no database and no tenant data, and one service holds one bundle.
 
-## Build the bundle
+### Build the bundle
 
 Compile and sign your decisions in a job you trust, with the [`ipso` CLI](https://github.com/ipsofacto-io/ipso):
 
@@ -14,7 +28,7 @@ ipso bundle sign --layout bundle --key private.pem
 
 `pack` prints the digest. Give the service the layout, that digest, and the public key. The service verifies them at start and refuses to run on an unsigned layout, another digest, or a bad signature. Restart it to move to a new bundle.
 
-## Run the service
+### Run the service
 
 ```sh
 IPSO_RUNTASK_HMAC_KEY=<key> \
@@ -39,7 +53,7 @@ For a customer who keeps plans inside their own network, the enterprise binary s
 
 The listener speaks plain HTTP, so put TLS and a rate limit in front of it. HCP Terraform has to reach the host over HTTPS. `GET /healthz` answers 204. It says nothing about HCP Terraform.
 
-## Create the run task
+### Create the run task
 
 In the organization's **Settings > Run tasks**, create a task:
 
@@ -57,7 +71,7 @@ When you save, HCP Terraform sends a signed request that belongs to no run. The 
 
 The enforcement level decides whether the run stops. With **Advisory**, HCP Terraform shows a failed result as a warning and lets the apply go on. On any other stage the service reports a failure that asks you to move the task.
 
-## What the run shows
+### What the run shows
 
 | Result | Run task status | What the run does |
 | --- | --- | --- |
@@ -71,14 +85,14 @@ An outcome names the check and lists up to 50 resource addresses. It carries no 
 
 If the service cannot reach the callback, it tries three times. After that it reports nothing, and HCP Terraform times the task out after 10 minutes. A mandatory task then stops the apply.
 
-## What the service holds
+### What the service holds
 
 - The access token of a run stays in memory for that job. It goes only to `IPSO_RUNTASK_HOST`, and a redirect is never followed with it.
 - The plan stays in memory for that job, and it is never written to disk or logged. The log holds the plan hash, the number of checks, and the number that failed. A plan is at most 256 MiB, and four jobs run at a time, so size the memory for that.
 - The HMAC key and the access token are not logged. Neither are plan URLs, because a download URL is a credential.
 - A request without a valid signature is answered 401 before anything reads it.
 
-## Validation on HCP Terraform
+### Validation on HCP Terraform
 
 The tests run against a fake API that follows the published contract. On 2026-11-02 the service also ran against HCP Terraform, with Terraform 1.16.4, a mandatory post-plan task, a public HTTPS tunnel in front of the listener, and the decisions of the `ipsofacto-io/examples` Atlantis sample in a signed bundle:
 
@@ -98,3 +112,15 @@ To validate your own deployment:
 3. Start a run with a plan that breaks a blocking decision. The task should show `failed`, the outcome should list the resource, and the apply should not be available.
 4. Start a run that breaks only a warning decision. The task should show `passed`, the outcome should show the warning, and the apply should be available.
 5. Send a request with a wrong `X-TFC-Task-Signature`. The answer should be 401.
+
+## Check the result
+
+The service verifies the layout, the digest, and the signature at start, and it refuses to run on an unsigned layout, another digest, or a bad signature. A blocking decision is reported on the run.
+
+## Limits
+
+Restart the service to move to a new bundle. The service does not hold tenant data. What the service holds is under What the service holds.
+
+## Next
+
+Build the bundle, run the service, and create the run task are under those headings.

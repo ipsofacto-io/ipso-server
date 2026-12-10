@@ -1,5 +1,19 @@
 # Run the control plane on a laptop
 
+## Context
+
+One Compose file starts the control plane with everything it needs: PostgreSQL 18, the migrations, a seeded tenant, Dex as the OIDC provider, and the worker that runs its jobs. It is for trying the API and for developing against it.
+
+## Problem
+
+The API needs a database, an https issuer, and a person before a laptop can call it. Standing those up by hand is not the point of a local try.
+
+## Before you start
+
+You need Docker with Compose v2. Copy `.env.example` to `.env`. The values in `.env.example` are test-only. It is not a supported install: the Helm chart and the bundle are [install.md](install.md).
+
+## Solution
+
 One Compose file starts the control plane with everything it needs: PostgreSQL 18, the migrations, a seeded tenant, Dex as the OIDC provider, and the worker that runs its jobs. It is for trying the API and for developing against it. It is not a supported install: the Helm chart and the bundle are [docs/install.md](install.md).
 
 You need Docker with Compose v2.
@@ -11,7 +25,7 @@ docker compose up --build
 
 The values in `.env.example` are test-only, and they are the only place a credential lives. Copy the file to `.env` to change one. Nothing is published except two loopback ports: the front on `127.0.0.1:8080` and Dex on `127.0.0.1:5556`.
 
-## What starts
+### What starts
 
 - `postgres`: PostgreSQL 18, with the two roles of the install in the README: `ipso_migrate` owns the schema, and `ipso_app` owns nothing and cannot bypass row-level security.
 - `certs`: makes a throwaway CA and a certificate for Dex, because the API only accepts an https issuer. The CA key is deleted after signing.
@@ -39,7 +53,7 @@ docker compose exec -e PGPASSWORD="$IPSO_APP_PASSWORD" postgres psql --host=127.
   --command="INSERT INTO registry.premise_host_allow (tenant_id, host, allowed) VALUES ('$IPSO_TENANT_ID', 'status.example.com', true)"
 ```
 
-## Call the API
+### Call the API
 
 The API answers a token that Dex minted for the `ipso-api` client, and refuses every other. Ask Dex for one with the password grant. The CA is in the `certs` volume:
 
@@ -54,7 +68,7 @@ TOKEN=$(curl --silent --cacert ca.pem https://localhost:5556/dex/token \
 curl --silent -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/v1/scopes
 ```
 
-## Sign in with a browser
+### Sign in with a browser
 
 The stack also signs a person in through Dex (ADR-0099, [docs/login.md](login.md)), as the client `ipso-login`. Dex puts `https://dex:5556/dex` in every redirect, so the browser needs two things on the host:
 
@@ -71,7 +85,7 @@ To sign out, run `fetch('/auth/logout', {method: 'POST'})` in the console of `ht
 
 A token minted for `other-app` is refused with 401, and a valid token whose subject the tenant never bound is refused with 403. The tenant is never read from the request: a `tenant` key in the query is 400.
 
-## Clean up
+### Clean up
 
 ```sh
 docker compose down --volumes
@@ -79,10 +93,22 @@ docker compose down --volumes
 
 This removes the database and the certificates. The next `up` makes new ones.
 
-## How it is tested
+### How it is tested
 
 `ci / compose` starts this stack from a clean checkout with `.env.example`, runs `deploy/compose/smoke_test.go` against it, checks that the worker completes its first sweep, and checks that `ipso-server --role=api` and `ipso-server --role=worker` exit with "refusing to start" when they are given the migration role. The images are pinned by digest, so a run never picks up a different build.
 
-## Remote MCP
+### Remote MCP
 
 The stack does not mount the remote MCP handler. It needs an authorization server that offers PKCE with S256 and Client ID Metadata Documents, and Dex offers no Client ID Metadata Documents. A deployment with such a server sets `IPSO_MCP_ISSUER` and `IPSO_MCP_RESOURCE_URL` on the `api` service, and the handler is mounted with its own audience.
+
+## Check the result
+
+`docker compose up --build` serves the front on `127.0.0.1:8080` and Dex on `127.0.0.1:5556`. Nothing else is published.
+
+## Limits
+
+The values are test-only. This stack is not the supported install. Remote MCP on this stack is under Remote MCP, and it is still the laptop.
+
+## Next
+
+What starts, how to call the API, and how to sign in are under those headings.
