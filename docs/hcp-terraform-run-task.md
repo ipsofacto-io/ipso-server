@@ -119,8 +119,8 @@ The service verifies the layout, the digest, and the signature at start, and it 
 
 ## Limits
 
-Restart the service to move to a new bundle. The service does not hold tenant data. What the service holds is a section below.
+Restart the service to move to a new bundle. The service does not hold tenant data. What the service holds is under What the service holds.
 
 ## Next
 
-Build the bundle, run the service, and create the run task are below.
+Build the bundle, run the service, and create the run task are under those headings.

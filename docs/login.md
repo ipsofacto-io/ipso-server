@@ -142,4 +142,4 @@ The server stores no password and no profile, so there are no local accounts. Mu
 
 ## Next
 
-How to turn it on, register the application, and invite a person is below. SAML and SCIM are the last section.
+How to turn it on, register the application, and invite a person is under those headings. SAML and SCIM is the last part of the solution.

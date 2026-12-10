@@ -107,8 +107,8 @@ The stack does not mount the remote MCP handler. It needs an authorization serve
 
 ## Limits
 
-The values are test-only. This stack is not the supported install. Remote MCP on this stack is a section below, and it is still the laptop.
+The values are test-only. This stack is not the supported install. Remote MCP on this stack is under Remote MCP, and it is still the laptop.
 
 ## Next
 
-What starts, how to call the API, and how to sign in are below.
+What starts, how to call the API, and how to sign in are under those headings.

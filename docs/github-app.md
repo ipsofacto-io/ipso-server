@@ -137,4 +137,4 @@ ADR-0101 and ADR-0103 change how the installation maps to a tenant and when prop
 
 ## Next
 
-Register the App, bind the installation, and run the service are below.
+Register the App, bind the installation, and run the service are under those headings.

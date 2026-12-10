@@ -255,4 +255,4 @@ No server image is published yet, so a cluster install loads one you built and s
 
 ## Next
 
-Chart values, the Secret, and the install steps are below. The laptop stack is [local-stack.md](local-stack.md).
+Chart values, the Secret, and the install steps are under those headings. The laptop stack is [local-stack.md](local-stack.md).
