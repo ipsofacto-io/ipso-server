@@ -55,7 +55,7 @@ func NewServer(t *testing.T, opts ...Option) *Server {
 		alg     = jwa.ES256()
 	)
 	if chosen.rsaWithoutAlg {
-		private, err := rsa.GenerateKey(rand.Reader, 2048)
+		private, err := rsa.GenerateKey(rand.Reader, 3072)
 		if err != nil {
 			t.Fatal(err)
 		}
