@@ -94,7 +94,7 @@ If the service cannot reach the callback, it tries three times. After that it re
 
 ### Validation on HCP Terraform
 
-The tests run against a fake API that follows the published contract. On 2026-11-02 the service also ran against HCP Terraform, with Terraform 1.16.4, a mandatory post-plan task, a public HTTPS tunnel in front of the listener, and the decisions of the `ipsofacto-io/examples` Atlantis sample in a signed bundle:
+The tests run against a fake API that follows the published contract. On 2026-11-02 the service also ran against HCP Terraform, with Terraform 1.16.4, a mandatory post-plan task, a public HTTPS tunnel in front of the listener, and the decisions of the [`ipsofacto-io/examples` Atlantis sample](https://github.com/ipsofacto-io/examples/tree/main/atlantis/sample) in a signed bundle:
 
 | Case | What HCP Terraform did |
 | --- | --- |
