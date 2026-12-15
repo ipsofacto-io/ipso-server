@@ -187,7 +187,7 @@ function ThemeSwitch() {
             aria-pressed={preference === option.value}
             onClick={() => setPreference(option.value)}
           >
-            <OptionIcon size={15} weight="regular" aria-hidden="true" />
+            <OptionIcon size={16} weight="regular" aria-hidden="true" />
           </button>
         );
       })}
@@ -214,11 +214,11 @@ function SignOut() {
   return (
     <div className="signout">
       <button type="button" className="p-signout-btn" aria-label="Sign out" onClick={() => void signOut()}>
-        <SignOutIcon size={15} weight="regular" aria-hidden="true" />
+        <SignOutIcon size={16} weight="regular" aria-hidden="true" />
         <span>Sign out</span>
       </button>
       {failed ? (
-        <span className="muted" role="alert">
+        <span className="p-signout-error" role="alert">
           Sign-out failed. Try again.
         </span>
       ) : null}
@@ -251,7 +251,26 @@ export function Layout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   const main = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const first = useRef(true);
+
+  function dismissDrawer() {
+    setDrawerOpen(false);
+    menuButton.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    closeButton.current?.focus();
+    if (typeof window.matchMedia !== 'function') return;
+    const mobile = window.matchMedia('(max-width: 960px)');
+    function onResize() {
+      if (!mobile.matches) setDrawerOpen(false);
+    }
+    mobile.addEventListener('change', onResize);
+    return () => mobile.removeEventListener('change', onResize);
+  }, [drawerOpen]);
 
   function toggleCollapsed() {
     setCollapsed((current) => {
@@ -280,17 +299,19 @@ export function Layout() {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        if (drawerOpen) dismissDrawer();
         setPaletteOpen((open) => !open);
         return;
       }
       if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditableTarget(event.target)) {
         event.preventDefault();
+        if (drawerOpen) dismissDrawer();
         setPaletteOpen(true);
         return;
       }
       if (event.key === 'Escape' && drawerOpen) {
         event.preventDefault();
-        setDrawerOpen(false);
+        dismissDrawer();
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -330,27 +351,28 @@ export function Layout() {
 
   return (
     <>
-      <a className="p-skip-link" href="#main">
+      <a className="p-skip-link" href="#main" onFocus={() => setDrawerOpen(false)}>
         Skip to content
       </a>
       <div className={collapsed ? 'p-shell p-shell-collapsed' : 'p-shell'}>
         <div
           className={drawerOpen ? 'p-drawer-backdrop p-drawer-backdrop-open' : 'p-drawer-backdrop'}
           aria-hidden="true"
-          onClick={() => setDrawerOpen(false)}
+          onClick={dismissDrawer}
         />
-        <aside className={drawerOpen ? 'p-sidebar p-sidebar-open' : 'p-sidebar'} aria-label="Workspace">
+        <aside id="workspace-nav" className={drawerOpen ? 'p-sidebar p-sidebar-open' : 'p-sidebar'} aria-label="Workspace">
           <div className="p-sidebar-head">
             <Link to="/" className="p-brand-link" aria-label="ipso, home" onClick={() => setDrawerOpen(false)}>
               <span className="p-brand-mark">
-                <Wordmark height={24} blink={busy} label="ipso" />
+                <Wordmark height={collapsed && !drawerOpen ? 20 : 24} blink={busy} label="ipso" />
               </span>
             </Link>
             <button
+              ref={closeButton}
               type="button"
               className="p-icon-btn p-mobile-menu-btn"
               aria-label="Close navigation"
-              onClick={() => setDrawerOpen(false)}
+              onClick={dismissDrawer}
             >
               <X size={18} weight="regular" aria-hidden="true" />
             </button>
@@ -390,13 +412,15 @@ export function Layout() {
           </div>
         </aside>
 
-        <div className="p-main">
+        <div className="p-main" onFocus={drawerOpen ? () => setDrawerOpen(false) : undefined}>
           <header className="p-topbar">
             <div className="p-topbar-left">
               <button
+                ref={menuButton}
                 type="button"
                 className="p-icon-btn p-mobile-menu-btn"
                 aria-label="Open navigation"
+                aria-controls="workspace-nav"
                 aria-expanded={drawerOpen}
                 onClick={() => setDrawerOpen(true)}
               >
@@ -446,7 +470,7 @@ export function Layout() {
                 aria-label="Quick navigation"
                 onClick={() => setPaletteOpen(true)}
               >
-                <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
+                <MagnifyingGlass size={16} weight="regular" aria-hidden="true" />
                 <span className="p-cmdk-trigger-label">Quick jump</span>
                 <kbd className="p-kbd">Cmd K</kbd>
               </button>

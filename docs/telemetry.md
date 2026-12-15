@@ -1,6 +1,6 @@
 # Telemetry
 
-`ipso-server` can send OpenTelemetry traces and metrics over OTLP/HTTP (ADR-0155). It sends nothing until an operator sets one variable, so an install that is not told where to send telemetry sends none.
+`ipso-server` can send OpenTelemetry traces and metrics over OTLP/HTTP. It sends nothing until an operator sets one variable, so an install that is not told where to send telemetry sends none.
 
 ## Turn it on
 
@@ -25,7 +25,7 @@ Each role is one service: `ipso-api`, `ipso-worker`, `ipso-webhooks` and `ipso-r
 | Span | `job kind` | One for each River job, webhook job and run task job |
 | Span | `tools/call tool` | One for each MCP operation |
 
-Prometheus names the metrics `http_server_request_duration_seconds`, `ipso_job_duration_seconds` and `mcp_server_operation_duration_seconds`, each with `_bucket`, `_count` and `_sum`. The buckets include the thresholds of section 15 of the specification: 0.4 s and 0.5 s, and 60 s and 300 s. Exemplars are on, so a point of a histogram can name the trace it came from.
+Prometheus names the metrics `http_server_request_duration_seconds`, `ipso_job_duration_seconds` and `mcp_server_operation_duration_seconds`, each with `_bucket`, `_count` and `_sum`. Bucket boundaries include 0.4 s, 0.5 s, 60 s and 300 s. Exemplars are on, so a point of a histogram can name the trace it came from.
 
 ## The attributes
 
@@ -45,7 +45,7 @@ A span or a metric point carries these keys and no others.
 
 ## What is never sent
 
-Telemetry never holds a path, a query string, a header, a client address, a user agent, a request or response body, the text of an error, a name, a login, an email, a repository, a token or a person of any kind. The tenant id is the only identifier. No dimension names a person (ADR-0012).
+Telemetry never holds a path, a query string, a header, a client address, a user agent, a request or response body, the text of an error, a name, a login, an email, a repository, a token or a person of any kind. The tenant id is the only identifier. No dimension names a person.
 
 The code that records a point passes bounded values, and two more layers hold if a later change records something else. A metric view keeps only the keys above. The exporters drop every other span attribute, every span event and link, the text of a span status, and the attributes of an exemplar. A `traceparent` header from a caller is ignored, and nothing is propagated to GitHub, a model provider or HCP Terraform.
 
@@ -59,7 +59,7 @@ Logs stay JSON on stderr, as before. A line written with the context of a reques
 
 `deploy/telemetry/dashboards` has one Grafana dashboard for each role: `ipso-api`, `ipso-worker`, `ipso-webhooks` and `ipso-runtasks`. Import them into any Grafana that reads the metrics. Each has a data source variable and, except the run task dashboard, a tenant variable. They select a role by the `job` label, `ipso/ipso-api` and so on, which is how Prometheus names a service from its namespace and its name.
 
-The panels show the rate, the errors and the p50, p95 and p99 latency by route, status, job kind and outcome. The dashboards of the api and the webhooks service also show the indicators of section 15: the share of answers that are not a server error, the p95 of `decisions.applicable`, and the share of check results within 60 seconds. The objectives and the alerts on them are written in the SLO policy, not here.
+The panels show the rate, the errors and the p50, p95 and p99 latency by route, status, job kind and outcome. The API and webhook dashboards also show the share of responses without a server error, the p95 latency of `decisions.applicable` and the share of check results delivered within 60 seconds. The dashboards do not define service objectives or alerts.
 
 A dot on a latency panel is an exemplar. To follow it to the trace, set `exemplarTraceIdDestinations` of the Prometheus data source to the Tempo data source.
 

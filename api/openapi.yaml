@@ -4,21 +4,22 @@ info:
   version: 0.1.0
   summary: Read the decision registry, the review queues, the audit answers and the CI verdicts of one tenant, and record what a person decides.
   description: >-
-    The routes that write (ADR-0109) are actions only a person takes: each asks the role policy, which must cover
-    every scope the request names, and an agent gets 403. A waiver and an approval take the approver from the
-    session or the token and never from the body, and each write is logged with the principal in the same
-    transaction. A repeat, and a change the registry refuses because of what it already holds, is 409. The three export routes (ADR-0111) let an admin ask for the export of the tenant and download it. The three invitation routes (ADR-0127) let an admin invite a person, list the open invitations and revoke one. The three role binding routes (ADR-0128) let an admin list, grant and revoke the roles of the tenant's people and agents, and a revoke that would leave the tenant with no admin is 409. The one
-    route no person calls is POST /v1/verdicts, which a CI job calls with its own GitHub
-    Actions token and which stores the verdicts of one run (ADR-0102). Every other route asks the role policy
-    before it runs, and a principal no role of which allows the route gets 403 (ADR-0108). The five audit
-    routes and the audit log route (ADR-0126) need the auditor or the admin role. The tenant is always the one the bearer token or the session cookie speaks for, or,
-    for that upload, the one that owns the installation of the repository the signed token names. So no
-    route takes a tenant, and a query key `tenant` or `tenant_id` is 400. A request that carries an Authorization header is read as a bearer call, whatever
-    cookie it also carries.
-    A repeated query key, and a query key the operation does not list, are 400. Times are RFC 3339. Lists
-    page by id from the highest: pass the last `id` of a page as `before` to read the next one. An answer
-    over the response cap is refused whole with 500 `response too large` and never sent cut short. See
-    ADR-0090 in ipso-spec.
+    Only people can perform registry writes. Their roles must cover every scope in the request.
+    An agent or a principal without the required permissions receives 403. The server identifies the
+    approver of a waiver or proposal from the session or token, never from the request body.
+    The server logs each registry write and the principal responsible in the same transaction.
+    Repeated or conflicting registry changes return 409. Admins can request and download tenant exports,
+    invite people, list and revoke open invitations, and list, grant and revoke roles for people and agents.
+    Revoking the last admin role returns 409. The five audit queries and the audit log require the auditor
+    or admin role.
+    A CI job uploads one run to POST /v1/verdicts with its GitHub Actions token. The tenant is the one
+    that owns the installation for the repository named in that token. POST /v1/verdicts/live uses the
+    tenant bound to the registered agent pin. For other operations, the server checks the role policy
+    and identifies the tenant from the bearer token or session cookie. An Authorization header takes
+    precedence over a cookie. No route accepts a tenant parameter. Query keys `tenant` and `tenant_id`,
+    repeated keys and unlisted keys return 400. Times use RFC 3339. For lists ordered by descending id,
+    pass the last `id` as `before` to read the next page. A response above the size limit returns
+    500 `response too large` instead of a partial result.
   license:
     name: FSL-1.1-ALv2
     url: https://github.com/ipsofacto-io/ipso-server/blob/main/LICENSE
@@ -31,15 +32,15 @@ tags:
   - name: review
     description: Proposals that wait for a person.
   - name: audit
-    description: The five audit questions of section 2.3 (ADR-0055).
+    description: Decisions in force, changes over time, merge verdicts, supersession chains and expiring waivers.
   - name: verification
-    description: The verdicts a CI job uploads, and the per-repository and per-decision results (ADR-0102).
+    description: The verdicts a CI job uploads, and the per-repository and per-decision results.
   - name: export
-    description: The export of the whole tenant that an admin asks for and downloads (ADR-0111).
+    description: The export of the whole tenant that an admin asks for and downloads.
   - name: identity
-    description: The invitations an admin makes so that a person can sign in for the first time (ADR-0127), and the role bindings an admin grants and revokes (ADR-0128).
+    description: The invitations an admin makes so that a person can sign in for the first time, and the role bindings an admin grants and revokes.
   - name: audit-log
-    description: The hash chain of the tenant's action log, as JSON lines (ADR-0126).
+    description: The hash chain of the tenant's action log, as JSON lines.
 paths:
   /v1/resolve:
     post:
@@ -47,11 +48,10 @@ paths:
       tags: [registry]
       summary: Resolve the decisions in force for each changed path of a check.
       description: >-
-        A check request names the repo, the env, and every changed path, and gets one resolution for each
-        path (ADR-0051). Each decision is returned once, and a path names it by id, so an org-wide decision
-        is not repeated for every path (ADR-0092). An omitted field would match every scope and widen the
-        answer, so all three are required. Every path is read in one transaction. This route reads only.
-        It is POST because a list of paths does not fit a URL.
+        Provide the repository, environment and list of changed paths. All three fields are required.
+        The server resolves all paths in a single transaction and returns one resolution per path.
+        Each decision appears once. Paths refer to it by id, even when it applies to the whole organization.
+        This POST operation is read-only.
       requestBody:
         required: true
         content:
@@ -186,8 +186,8 @@ paths:
       tags: [registry]
       summary: Create a scope.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). A scope is insert-only: a typo is corrected by retiring the node and creating another.
-        An org has no parent and every other kind has one, and the parent must be of a kind the node can sit under (ADR-0051).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. A scope is insert-only: a typo is corrected by retiring the node and creating another.
+        An org has no parent and every other kind has one, and the parent must be of a kind the node can sit under.
         Creating an org needs the role over the whole tenant.
       requestBody:
         required: true
@@ -228,7 +228,7 @@ paths:
       tags: [registry]
       summary: Move a scope under another parent.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). The node keeps its id, so every decision, waiver and role binding that names it follows (ADR-0056).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. The node keeps its id, so every decision, waiver and role binding that names it follows.
         The role must cover the node and the new parent. A move under the node itself or one of its descendants, a parent of a kind the node cannot sit under, and a repo whose owner is not the org above the new parent are 409.
       parameters:
         - name: id
@@ -276,7 +276,7 @@ paths:
       tags: [registry]
       summary: Retire a scope.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). A scope that still has a child, or that a role binding still names, is 409: retire the children and remove the bindings first (ADR-0056, ADR-0108). A waiver or a decision that names the scope is kept.
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. A scope that still has a child, or that a role binding still names, is 409: retire the children and remove the bindings first. A waiver or a decision that names the scope is kept.
       parameters:
         - name: id
           in: path
@@ -309,7 +309,7 @@ paths:
       tags: [registry]
       summary: Record that a decision replaces another from an instant.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). The role must cover every scope of both decisions. The insert closes the old decision in the same transaction (ADR-0052).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. The role must cover every scope of both decisions. The insert closes the old decision in the same transaction.
         An instant that the two decisions do not both span, a decision that is already superseded, and a decision that already has a successor are 409.
       requestBody:
         required: true
@@ -350,7 +350,7 @@ paths:
       tags: [registry]
       summary: Record the grandfather period of a decision.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). The role must cover every scope of the decision. A decision has one period, ever, so a second is 409 (ADR-0052). A period with no end is a baseline.
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. The role must cover every scope of the decision. A decision has one period, ever, so a second is 409. A period with no end is a baseline.
       parameters:
         - name: decisionID
           in: path
@@ -397,9 +397,9 @@ paths:
       tags: [registry]
       summary: Record the baseline of a decision in one repository.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). The role must cover every scope of the decision. A baseline holds the fingerprints of the violations that already exist, as digests and never paths or messages (ADR-0052, ADR-0059).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. The role must cover every scope of the decision. A baseline holds the fingerprints of the violations that already exist, as digests and never paths or messages.
         The decision needs its grandfather period first, and there is one baseline for each decision and repository, so a missing period and a second baseline are 409.
-        The web app sends the digests of the file that `ipso baseline export` writes, which holds no salt (ADR-0121). The body is at most 1 MiB, which is about 15,600 fingerprints, and a larger one is 413 with nothing stored.
+        The web app sends the digests of the file that `ipso baseline export` writes, which holds no salt. The body is at most 1 MiB, which is about 15,600 fingerprints, and a larger one is 413 with nothing stored.
       parameters:
         - name: decisionID
           in: path
@@ -446,7 +446,7 @@ paths:
       tags: [registry]
       summary: Clear the open review reason of a premise.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). The role must cover every scope of the decision. The clearance says an owner looked, and it does not change the decision (ADR-0053).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. The role must cover every scope of the decision. The clearance says an owner looked, and it does not change the decision.
         A premise with no open reason is 404. The worker writes the evaluation and the reason, and no route does. The body is an empty object.
       parameters:
         - name: decisionID
@@ -500,7 +500,7 @@ paths:
       operationId: list_waivers
       tags: [registry]
       summary: List the waivers whose period covers the valid time.
-      description: A waiver's reason and approver are not returned (ADR-0054, ADR-0055).
+      description: A waiver's reason and approver are not returned.
       parameters:
         - $ref: '#/components/parameters/Valid'
         - $ref: '#/components/parameters/Known'
@@ -530,7 +530,7 @@ paths:
       tags: [registry]
       summary: Record a waiver with an expiry.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). The approver is the authenticated person and is never in the body (ADR-0076, ADR-0054). The period is half open and at most 90 days, and it must sit inside a current row of the decision.
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. The approver is the authenticated person and is never in the body. The period is half open and at most 90 days, and it must sit inside a current row of the decision.
         A waiver whose scope is not on or under the scopes of the decision, or whose period the decision does not contain, is 409. The answer leaves out the reason and the approver, as the read does.
       requestBody:
         required: true
@@ -571,7 +571,7 @@ paths:
       tags: [registry]
       summary: List the open review reasons of the premises.
       description: >-
-        A reason is open while no clearance names it, whatever the valid period of its decision, so every reason that POST /v1/decisions/{decisionID}/premises/{premiseID}/clearance can close is here (ADR-0053, ADR-0117). Each carries the fail that opened it as the evaluation stored it: the URL, the pointer, the expected value and the observed value. The body of the response is never stored and is never returned, and neither is its digest. The observed value was taken from a public URL, so it is untrusted: show it as text. The answer is the present and takes no time. Any role that may read the registry reads it.
+        A reason is open while no clearance names it, whatever the valid period of its decision, so every reason that POST /v1/decisions/{decisionID}/premises/{premiseID}/clearance can close is here. Each carries the fail that opened it as the evaluation stored it: the URL, the pointer, the expected value and the observed value. The body of the response is never stored and is never returned, and neither is its digest. The observed value was taken from a public URL, so it is untrusted: show it as text. The answer is the present and takes no time. Any role that may read the registry reads it.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Before'
@@ -600,7 +600,7 @@ paths:
       tags: [registry]
       summary: List the hosts of the premise allowlist.
       description: >-
-        The latest row of each host, the one the probe reads: the greatest start of its period and then the greatest id. A host whose latest row says allowed false was withdrawn and is listed so that it can be allowed again. A tenant with no row allows no host (ADR-0053, ADR-0098, ADR-0117). Pages are by the id of that latest row, so a host that is allowed or withdrawn again moves to the top. Any role that may read the registry reads it.
+        The latest row of each host, the one the probe reads: the greatest start of its period and then the greatest id. A host whose latest row says allowed false was withdrawn and is listed so that it can be allowed again. A tenant with no row allows no host. Pages are by the id of that latest row, so a host that is allowed or withdrawn again moves to the top. Any role that may read the registry reads it.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Before'
@@ -628,7 +628,7 @@ paths:
       tags: [registry]
       summary: Allow or withdraw a host a premise probe may dial.
       description: >-
-        Only an admin who is a person takes it (ADR-0108). The latest row for a host decides, and a tenant with no row allows no host (ADR-0053, ADR-0098). A host is a DNS name in lowercase ASCII, in punycode when it is not, and never an address.
+        Only a human admin can perform this operation. The latest row for a host decides, and a tenant with no row allows no host. A host is a DNS name in lowercase ASCII, in punycode when it is not, and never an address.
       requestBody:
         required: true
         content:
@@ -664,7 +664,7 @@ paths:
     get:
       operationId: list_proposals
       tags: [review]
-      summary: List the decisions proposed from merged pull requests (ADR-0062).
+      summary: List the decisions proposed from merged pull requests.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Before'
@@ -700,8 +700,8 @@ paths:
       tags: [review]
       summary: Approve or reject a pull request proposal.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). An approval carries the decision the person wrote, and it writes the first version of that decision in the same transaction, so a decision version exists only through the approval of a person (ADR-0076).
-        The role must cover every scope of the decision. A rejection carries no decision and needs the role over the whole tenant. A proposal is decided once, and a second answer is 409. The body of the decision is at most 1 MiB in the text form the database stores, and a larger one is 413 and is not stored (ADR-0051, ADR-0092).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. An approval carries the decision the person wrote, and it writes the first version of that decision in the same transaction, so a decision version exists only through the approval of a person.
+        The role must cover every scope of the decision. A rejection carries no decision and needs the role over the whole tenant. A proposal is decided once, and a second answer is 409. The body of the decision is at most 1 MiB in the text form the database stores, and a larger one is 413 and is not stored.
       parameters:
         - name: id
           in: path
@@ -746,7 +746,7 @@ paths:
     get:
       operationId: list_agent_proposals
       tags: [review]
-      summary: List the decisions AI coding agents proposed over MCP (ADR-0077).
+      summary: List the decisions AI coding agents proposed over MCP.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Before'
@@ -782,8 +782,8 @@ paths:
       tags: [review]
       summary: Approve or reject a agent proposal.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0109). An approval carries the decision the person wrote, and it writes the first version of that decision in the same transaction, so a decision version exists only through the approval of a person (ADR-0076).
-        The role must cover every scope of the decision. A rejection carries no decision and needs the role over the whole tenant. A proposal is decided once, and a second answer is 409. The body of the decision is at most 1 MiB in the text form the database stores, and a larger one is 413 and is not stored (ADR-0051, ADR-0092).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. An approval carries the decision the person wrote, and it writes the first version of that decision in the same transaction, so a decision version exists only through the approval of a person.
+        The role must cover every scope of the decision. A rejection carries no decision and needs the role over the whole tenant. A proposal is decided once, and a second answer is 409. The body of the decision is at most 1 MiB in the text form the database stores, and a larger one is 413 and is not stored.
       parameters:
         - name: id
           in: path
@@ -830,8 +830,8 @@ paths:
       tags: [review]
       summary: Approve or reject a drafted agent-edit check.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope the request names (ADR-0108, ADR-0116). The role must cover every scope of the decision the check enforces, for an approval and for a rejection alike.
-        The check must be a pending check proposal of that decision, or the answer is 404. A drafted check is decided once, and a second answer is 409. A decided check leaves the review queue. The answer writes no decision and builds no bundle (ADR-0086, ADR-0116).
+        Only a person whose roles cover every requested scope can perform this action. Agents receive 403. The role must cover every scope of the decision the check enforces, for an approval and for a rejection alike.
+        The check must be a pending check proposal of that decision, or the answer is 404. A drafted check is decided once, and a second answer is 409. A decided check leaves the review queue. The answer writes no decision and builds no bundle.
       parameters:
         - name: decisionID
           in: path
@@ -884,7 +884,7 @@ paths:
       tags: [review]
       summary: Attach person-written agent-edit fixtures to a decision version in force for DraftCheck.
       description: >-
-        Only a person takes it, so an agent receives 403, and the role policy must cover every scope of the decision (ADR-0108, ADR-0176).
+        Only a person whose roles cover every scope of the decision can perform this action. Agents receive 403.
         Fixtures are insert-only once per decision version in force; a second submission for the same version is 409, and a decision with no version in force is 404.
         At least one edit to deny and one edit to allow (2 to 50 total) are required.
       parameters:
@@ -931,7 +931,7 @@ paths:
     get:
       operationId: list_check_proposals
       tags: [review]
-      summary: List the drafted agent-edit checks that passed every fixture (ADR-0086).
+      summary: List the drafted agent-edit checks that passed every fixture.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Before'
@@ -965,7 +965,7 @@ paths:
     get:
       operationId: list_accepted_checks
       tags: [review]
-      summary: List the approved agent-edit checks of the decisions in force for a repository (ADR-0120).
+      summary: List the approved agent-edit checks of the decisions in force for a repository.
       description: >-
         Resolves the decisions in force for the repository now, as a check request does, and returns the drafted
         checks that a person approved for them, newest first. A rejected check and one nobody answered are never
@@ -1007,7 +1007,7 @@ paths:
     get:
       operationId: audit_decisions
       tags: [audit]
-      summary: Q1, the decisions that applied to a subject at a valid time, as known at a transaction time.
+      summary: List decisions that applied to a subject at a valid time, as known at a transaction time.
       parameters:
         - $ref: '#/components/parameters/Repo'
         - $ref: '#/components/parameters/Path'
@@ -1037,7 +1037,7 @@ paths:
     get:
       operationId: audit_beliefs
       tags: [audit]
-      summary: Q2, how what the registry believed for a subject changed between two transaction times.
+      summary: Compare the registry records for a subject at two transaction times.
       parameters:
         - $ref: '#/components/parameters/Repo'
         - $ref: '#/components/parameters/Path'
@@ -1078,13 +1078,13 @@ paths:
     get:
       operationId: audit_merges
       tags: [audit]
-      summary: Q3, the decisions that applied when a change merged, and the verdicts CI stored for its commit.
+      summary: List decisions in force at merge time and the CI verdicts stored for the merge commit.
       description: >-
-        The decisions are those of Q1 at the merge time. The verdicts are every stored verdict of the uploads of
-        the repository and the commit, for every run, attempt, check command and environment, each read as
-        GET /v1/verdicts reads it for the same transaction time. `path` and `env` narrow the decisions and never the
-        verdicts. A commit with no upload stored by the transaction time answers `verdicts: null`, which is
-        unknown and never clean.
+        The decision list matches GET /v1/audit/decisions at the merge time. The response includes all
+        verdicts stored for the repository and commit across runs, attempts, check commands and environments.
+        Each verdict matches GET /v1/verdicts for the same transaction time. `path` and `env` filter only
+        the decisions. If no upload was stored by the transaction time, `verdicts: null` means the outcome
+        is unknown, not that the checks passed.
       parameters:
         - $ref: '#/components/parameters/Repo'
         - $ref: '#/components/parameters/Path'
@@ -1137,7 +1137,7 @@ paths:
     get:
       operationId: audit_supersessions
       tags: [audit]
-      summary: Q4, the supersession chain through a decision.
+      summary: Trace the supersession chain through a decision.
       parameters:
         - name: decisionID
           in: path
@@ -1169,7 +1169,7 @@ paths:
     get:
       operationId: audit_waivers
       tags: [audit]
-      summary: Q5, the waivers that expire within 14 days.
+      summary: List waivers that expire within 14 days.
       parameters:
         - $ref: '#/components/parameters/RequiredKnown'
         - name: now
@@ -1204,8 +1204,8 @@ paths:
       tags: [verification]
       summary: List stored llm-advisory verdicts, newest first.
       description: >-
-        Each item is one AI-generated advisory verdict stored from an `llm-advisory` pull request check
-        (ADR-0174, ADR-0175, IPSO-162). `mode` is always `advise` and `result` is always `advisory`. Advisory verdicts
+        Each item is an AI-generated verdict from an `llm-advisory` pull request check.
+        `mode` is always `advise` and `result` is always `advisory`. Advisory verdicts
         never block a merge or count toward compliance health, and no field or filter names a person.
       parameters:
         - $ref: '#/components/parameters/VerdictRepo'
@@ -1251,8 +1251,8 @@ paths:
         `run_url` is built from them. `known` is the transaction time: only the uploads stored by then are
         listed, and absent means now. A verdict whose report carried the digests of its violations is read
         against the recorded baseline of its decision and repository as known at that time, and `baseline`
-        says the result (ADR-0122). A verdict that is a fail or a waived is read against the waivers recorded
-        for its decision, as known at that time, and `waiver` says the result (ADR-0123). `result` stays what
+        says the result. A verdict that is a fail or a waived is read against the waivers recorded
+        for its decision, as known at that time, and `waiver` says the result. `result` stays what
         the run reported.
       parameters:
         - $ref: '#/components/parameters/VerdictRepo'
@@ -1297,14 +1297,14 @@ paths:
       description: >-
         Accepted only with a GitHub Actions OIDC token for this server's CI audience, in the Authorization
         header. The tenant is the one that owns the GitHub App installation of the repository the token names,
-        found through GitHub and the installation mapping (ADR-0101), and the body has no field that names a
+        found through GitHub and the installation mapping, and the body has no field that names a
         tenant, a repository, a commit or a run. The route exists only when the server is configured for
         uploads, and it takes no query. The body holds the verdict report an `ipso check` command wrote with
         `--report`, and the SHA-256 of the SARIF file it wrote with `--sarif`. Plan values, resource addresses,
-        violation messages and SARIF never leave the runner (ADR-0006). The same run, attempt and content is
+        violation messages and SARIF never leave the runner. The same run, attempt and content is
         stored once: a repeat is 200 with the first upload's id, and a new upload is 201. A new upload with a
         verdict for the check index of an `llm-advisory` check, in the decision version in force when it is
-        stored, is 400 and nothing of it is stored (ADR-0178).
+        stored, is 400 and nothing of it is stored.
       security:
         - ciToken: []
       requestBody:
@@ -1360,7 +1360,7 @@ paths:
       tags: [identity]
       summary: Invite a person by name and role, and get the link to hand to them.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0127), so an agent receives 403. The answer holds the
+        Only a human admin can perform this operation, so an agent receives 403. The answer holds the
         link once: the server keeps only the SHA-256 of the token, so a lost link cannot be read again and is revoked
         and made anew. The token is in the fragment of the link, so no server or proxy that carries the link sees it.
         An invitation lasts seven days, is used once, and belongs to this tenant. The person opens the link, signs in
@@ -1405,7 +1405,7 @@ paths:
       tags: [identity]
       summary: List the invitations that are still open.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0127). An invitation that was used, was revoked or has
+        Only a human admin can perform this operation. An invitation that was used, was revoked or has
         expired is not listed. The answer never holds a token or a hash.
       parameters:
         - $ref: '#/components/parameters/Limit'
@@ -1435,7 +1435,7 @@ paths:
       tags: [identity]
       summary: Revoke an open invitation, so its link stops working.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0127). An invitation that was used, was already revoked
+        Only a human admin can perform this operation. An invitation that was used, was already revoked
         or has expired is 404, and so is an id the tenant does not have. The request is logged with the person's id
         and the id of the invitation.
       parameters:
@@ -1468,7 +1468,7 @@ paths:
       tags: [identity]
       summary: Erase the display name of one person.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0156). The name is replaced with a placeholder in
+        Only a human admin can perform this operation. The name is replaced with a placeholder in
         the principal, in open invitations that carry that name, in the SCIM filter key, and in waiver approver
         copies of that person. The principal id and the role bindings stay. Open logins of that person are closed.
         The request has no body, and the action log names the admin and the person's id, never the old name.
@@ -1507,7 +1507,7 @@ paths:
       tags: [identity]
       summary: Grant one role to a principal, over the whole tenant or over one scope.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0128), so an agent receives 403. The binding names a
+        Only a human admin can perform this operation, so an agent receives 403. The binding names a
         principal of this tenant and, when `scope_id` is set, a scope of this tenant. A missing principal or scope is
         404. A role the principal's kind cannot hold, a scope on `viewer`, `auditor` or `admin`, an unknown role and a
         binding this tenant already has are a client error, 400 or 409, and store nothing. The answer never carries
@@ -1552,7 +1552,7 @@ paths:
       tags: [identity]
       summary: List the role bindings of the tenant.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0128). The answer is every binding of this tenant, by id
+        Only a human admin can perform this operation. The answer is every binding of this tenant, by id
         from the highest. `scope_id` is null when the binding covers the whole tenant.
       parameters:
         - $ref: '#/components/parameters/Limit'
@@ -1582,7 +1582,7 @@ paths:
       tags: [identity]
       summary: Revoke one role binding.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0128). An id this tenant does not have is 404. A revoke
+        Only a human admin can perform this operation. An id this tenant does not have is 404. A revoke
         that would leave the tenant with no admin is 409, and the binding stays. The request is logged with the
         admin's id. The subject names the principal, the binding, the role and the scope, and never a name.
       parameters:
@@ -1617,8 +1617,8 @@ paths:
       tags: [export]
       summary: Ask for an export of the tenant, encrypted to an age public key.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0111), so an agent receives 403. The export is the
-        archive `ipso-server tenant export` writes, and `ipso-server tenant restore` reads it (ADR-0100). The
+        Only a human admin can perform this operation, so an agent receives 403. The export is the
+        archive `ipso-server tenant export` writes, and `ipso-server tenant restore` reads it. The
         worker makes it, so the answer is 202 and the export is `pending` until it is `ready`: read it with
         `get_export`. It is encrypted to the one native or hybrid age public key in `recipient`, which the
         route refuses with 400 when it cannot read it, and the server never keeps the archive in the clear.
@@ -1664,7 +1664,7 @@ paths:
       tags: [export]
       summary: Read the export the tenant holds.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0111, ADR-0115). It answers the newest export of
+        Only a human admin can perform this operation. It answers the newest export of
         the tenant that is not replaced and has not expired, in any state, so the web app finds the export
         again after a reload or from another browser, and a 409 from `start_export` can be followed by a read.
         It is 404 when the tenant holds none. A viewer, any other role and every agent receive the plain 403.
@@ -1693,7 +1693,7 @@ paths:
       tags: [export]
       summary: Read the state of an export.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0111). `bytes` and `sha256` describe the
+        Only a human admin can perform this operation. `bytes` and `sha256` describe the
         ciphertext and are set once the export is `ready`. An id the tenant does not have, one that has
         expired, and one that belongs to another tenant are the same 404.
       parameters:
@@ -1730,7 +1730,7 @@ paths:
       tags: [export]
       summary: Download the archive of a ready export.
       description: >-
-        Only an admin who is a person takes it (ADR-0108, ADR-0111). The body is the age file, which the
+        Only a human admin can perform this operation. The body is the age file, which the
         holder of the private key of `recipient` opens with stock `age`, `gunzip` and `jq`, and it is as long
         as `bytes` says. This is the one route that is not held to the response cap or the request deadline:
         it streams, a client that stalls for two minutes is dropped, one download lasts at most 30 minutes, and
@@ -1794,7 +1794,7 @@ paths:
       tags: [audit-log]
       summary: Read the hash chain of the action log as JSON lines.
       description: >-
-        The auditor and the admin take it (ADR-0108, ADR-0126). Every action a person or an agent takes that
+        Only auditors and admins can read the log. Every action a person or an agent takes that
         the server logs is an entry of one chain per tenant, and this route pages through it in the order of the
         chain. Pass the `seq` of the last line you kept as `after`: the answer holds the lines above it, oldest
         first, at most 1000 and about 1 MiB, one JSON object per line with a newline at the end of each. An empty
@@ -1839,7 +1839,7 @@ paths:
     post:
       operationId: analyze_verifiability
       tags: [review]
-      summary: Analyze decision prose for verifiability, candidate premises, and candidate checks (ADR-0161).
+      summary: Analyze decision prose for verifiability, candidate premises, and candidate checks.
       description: >-
         Evaluates drafted decision prose for hedging or vagueness and returns candidate premises and candidate checks
         (deterministic templates, OPA Rego, or EDR 1.1 engine llm specs). When LLM authoring assist is enabled for the
@@ -1878,7 +1878,7 @@ paths:
     post:
       operationId: evaluate_llm_check
       tags: [verification]
-      summary: Evaluate a redacted artifact excerpt against an EDR 1.1 engine llm rubric (ADR-0158).
+      summary: Evaluate a redacted artifact excerpt against an EDR 1.1 engine llm rubric.
       description: >-
         Evaluates a secret-redacted input excerpt against an engine llm rubric when the tenant explicitly opts in to
         LLM check evaluation. Every finding must quote a verbatim substring present in redacted_input; missing quotes
@@ -1922,7 +1922,7 @@ paths:
     get:
       operationId: list_decisions_health
       tags: [registry]
-      summary: List decision validity and per-scope compliance health (ADR-0163).
+      summary: List decision validity and per-scope compliance health.
       parameters:
         - name: q
           in: query
@@ -1967,7 +1967,7 @@ paths:
     get:
       operationId: get_decision_health
       tags: [registry]
-      summary: Read validity and per-scope compliance health for the decision an id or slug names (ADR-0163).
+      summary: Read validity and per-scope compliance health for the decision an id or slug names.
       parameters:
         - name: ref
           in: path
@@ -2011,7 +2011,7 @@ paths:
     get:
       operationId: list_human_proposals
       tags: [review]
-      summary: List pending human-authored decision proposals (ADR-0161).
+      summary: List pending human-authored decision proposals.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Before'
@@ -2044,7 +2044,7 @@ paths:
     post:
       operationId: create_human_proposal
       tags: [review]
-      summary: Submit a human-authored decision proposal with optional contextual approval (ADR-0161).
+      summary: Submit a human-authored decision proposal with optional contextual approval.
       description: >-
         Records a human proposal in proposals.human_proposal. When approve_now is true and the caller holds
         decision.approve on every scope in scope_refs, approves the proposal and inserts version 1 of the decision
@@ -2085,7 +2085,7 @@ paths:
     post:
       operationId: approve_human_proposal
       tags: [review]
-      summary: Approve or reject a human-authored decision proposal (ADR-0161).
+      summary: Approve or reject a human-authored decision proposal.
       parameters:
         - name: id
           in: path
@@ -2187,7 +2187,7 @@ paths:
     get:
       operationId: list_freshness_policies
       tags: [verification]
-      summary: List default check freshness thresholds by environment (ADR-0163).
+      summary: List default check freshness thresholds by environment.
       responses:
         '200':
           description: The configured freshness thresholds of the tenant.
@@ -2217,7 +2217,7 @@ paths:
     put:
       operationId: set_freshness_policy
       tags: [verification]
-      summary: Set the default max_age_days freshness threshold for an environment (ADR-0163).
+      summary: Set the default max_age_days freshness threshold for an environment.
       requestBody:
         required: true
         content:
@@ -2251,7 +2251,7 @@ paths:
     get:
       operationId: list_agent_pins
       tags: [verification]
-      summary: List SPKI public key pins registered for ipso-agent live verdict uploads (ADR-0162).
+      summary: List SPKI public key pins registered for ipso-agent live verdict uploads.
       responses:
         '200':
           description: Registered agent pins of the tenant.
@@ -2281,7 +2281,7 @@ paths:
     post:
       operationId: register_agent_pin
       tags: [verification]
-      summary: Register an Ed25519 or ECDSA P-256 SPKI pin for ipso-agent live verdict uploads (ADR-0162).
+      summary: Register an Ed25519 or ECDSA P-256 SPKI pin for ipso-agent live verdict uploads.
       requestBody:
         required: true
         content:
@@ -2317,7 +2317,7 @@ paths:
     delete:
       operationId: revoke_agent_pin
       tags: [verification]
-      summary: Revoke an ipso-agent SPKI pin (ADR-0162).
+      summary: Revoke an ipso-agent SPKI pin.
       parameters:
         - name: id
           in: path
@@ -2348,13 +2348,13 @@ paths:
       tags: [verification]
       security:
         - agentPinSignature: []
-      summary: Upload live infrastructure drift verdicts signed by a registered ipso-agent pin (ADR-0162).
+      summary: Upload live infrastructure drift verdicts signed by a registered ipso-agent pin.
       description: >-
         Authenticated exclusively via X-Ipso-Agent-Pin, X-Ipso-Timestamp, and X-Ipso-Signature over the canonical
         payload digest. The tenant, repository, and environment are bound to the registered SPKI pin so an agent
         cannot upload verdicts outside its pinned scope. A new upload with a verdict for the check index of an
         `llm-advisory` check, in the decision version in force when it is stored, is 400 and nothing of it is
-        stored (ADR-0178).
+        stored.
       requestBody:
         required: true
         content:
@@ -2399,7 +2399,7 @@ components:
       description: >-
         A signed JWT from the configured issuer for this API's audience. It is read from the Authorization
         header only. Which tenant and principal it speaks for is set by the login that the issuer and the
-        subject of the token are bound to (ADR-0093).
+        subject of the token are bound to.
     ciToken:
       type: http
       scheme: bearer
@@ -2415,7 +2415,7 @@ components:
       name: __Host-ipso-session
       description: >-
         The cookie of a browser session, set by GET /auth/callback/{provider} after a person signs in
-        through an identity provider (ADR-0099). Those routes are outside this document. The cookie is
+        through an identity provider. Those routes are outside this document. The cookie is
         honoured only when sign-in is configured and no Authorization header is sent. A request that could
         change state and comes from another site is 403, and a cookie that is repeated, malformed, unknown,
         or expired is 401.
@@ -2425,7 +2425,7 @@ components:
       name: X-Ipso-Signature
       description: >-
         Detached Ed25519 or ECDSA P-256 signature over ipso-live-verdict-v1, X-Ipso-Timestamp, and the SHA-256
-        of the request body, paired with X-Ipso-Agent-Pin (ADR-0162). Accepted only by POST /v1/verdicts/live.
+        of the request body, paired with X-Ipso-Agent-Pin. Accepted only by POST /v1/verdicts/live.
   parameters:
     Valid:
       name: valid
@@ -2664,8 +2664,8 @@ components:
           items:
             $ref: '#/components/schemas/Sha256'
           description: >-
-            The digests of the violations of the check, sorted and distinct (ADR-0059). Version 2 reports have
-            the key on every verdict and version 1 reports on none, and the server enforces both. A pass and an
+            Sorted, distinct digests of the check's violations. Versions 2 and 3 require this key on
+            every verdict. Version 1 forbids it. A pass and an
             error have none. A waived verdict has none or one for each violation. A failed verdict has none or
             every digest of the check, covered by the baseline of the runner or not, so at least as many as its
             violations. It is empty when the runner sent none: no baseline, a waiver, an error, or a violation
@@ -2675,8 +2675,8 @@ components:
       additionalProperties: false
       required: [report_version, ipso_version, evaluated_at, env, build_sha256, verdicts]
       description: >-
-        The report of ADR-0030, version 1 or 2, exactly as the command wrote it. Version 2 adds the digests of
-        the violations to each verdict (ADR-0122). Beyond the six keys every report
+        Submit the verdict report exactly as `ipso check` wrote it. The server accepts versions 1, 2 and 3.
+        Starting with version 2, each verdict includes violation digests. Beyond the six keys every report
         has, each check has its own keys, and the server refuses a report with any other set. plan has
         plan_sha256. ci has commit_sha and evidence_sha256. checkov, snyk, wiz, sonarqube and dependabot have evidence_sha256. pulumi,
         cloudformation and arm have adapter, equal to the check, and input_sha256. depcruise, semgrep,
@@ -2994,7 +2994,7 @@ components:
       required: [result, expires_at]
       description: >-
         The reading of a verdict that is a fail or a waived against the waivers recorded for its decision, as
-        known at the time of the read (ADR-0123). The valid time is the time the server stored the upload. A
+        known at the time of the read. The valid time is the time the server stored the upload. A
         waiver covers it when its scope covers every path of the repository, so a waiver of a path never does,
         and a waiver of an environment does only when the upload names that environment. The reason, the
         approver, the ticket and the id of a waiver are not in it.
@@ -3018,7 +3018,7 @@ components:
       required: [result, fingerprints, waived]
       description: >-
         The reading of a verdict against the baseline recorded for its decision and repository, as known at the
-        time of the read (ADR-0122). The valid time is the time the server stored the upload.
+        time of the read. The valid time is the time the server stored the upload.
       properties:
         result:
           type: string
@@ -3225,7 +3225,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
-          description: Written in the grammar of its kind (ADR-0051).
+          description: Written in the grammar of its kind.
     ReparentScopeRequest:
       type: object
       additionalProperties: false
@@ -3342,14 +3342,14 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: The key of the waiver ticket. Omit it only when a tracker binding opens the ticket (ADR-0133). The stored row still has the key.
+          description: The key of the waiver ticket. Omit it only when a tracker binding opens the ticket. The stored row still has the key.
         valid_from:
           type: string
           format: date-time
         expires_at:
           type: string
           format: date-time
-          description: At most 90 days after valid_from (ADR-0054).
+          description: At most 90 days after valid_from.
     ClearanceRequest:
       type: object
       additionalProperties: false
@@ -3507,11 +3507,11 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: The name of the new person. It has no control character and no space at either end, and it is all the server knows of them, because it keeps no email address (ADR-0093).
+          description: The name of the new person. It has no control character and no space at either end, and it is all the server knows of them, because it keeps no email address.
         role:
           type: string
           enum: [viewer, contributor, decision-owner, approver, admin, auditor]
-          description: The one role the person is bound to, over the whole tenant. Roles on a scope are changed afterwards (ADR-0108).
+          description: The one role the person is bound to, over the whole tenant. Roles on a scope are changed afterwards.
     Invitation:
       type: object
       additionalProperties: false
@@ -3625,7 +3625,7 @@ components:
       type: object
       additionalProperties: false
       required: [format, seq, id, at, principal, responsible, action, subject, prev, hash]
-      description: One line of the audit log route, and exactly what its hash covers (ADR-0126).
+      description: One line of the audit log route, and exactly what its hash covers.
       properties:
         format:
           type: string
@@ -3671,7 +3671,7 @@ components:
       properties:
         body:
           type: object
-          description: A JSON object with a slug of lowercase words joined by hyphens, a title, and at most 20 premises that the premise sweep can probe (ADR-0053, ADR-0098). Its stored text form is at most 1 MiB.
+          description: A JSON object with a slug of lowercase words joined by hyphens, a title, and at most 20 premises that the premise sweep can probe. Its stored text form is at most 1 MiB.
         scope_refs:
           type: array
           minItems: 1
@@ -3854,7 +3854,7 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        How a model judged the pending proposal relates to decisions in force (ADR-0172). It is a hint for
+        How a model judged the pending proposal relates to decisions in force. It is a hint for
         the reviewer, labeled as AI-generated, and changes nothing: the proposal stays pending and its payload
         is as it was. The field is absent when no annotation found a relation. Each decision is one the server
         sent the model as a candidate, and its title is the one the model read.
@@ -3922,7 +3922,7 @@ components:
         ref:
           type: string
           pattern: '^ipso:[a-z0-9-]+/[a-z0-9-]+$'
-          description: The built-in template a template check names (ADR-0165). Absent for a Rego or llm check.
+          description: The built-in template a template check names. Absent for a Rego or llm check.
         max_age_days:
           type: integer
           minimum: 1
@@ -3977,7 +3977,7 @@ components:
         ref:
           type: string
           pattern: '^ipso:[a-z0-9-]+/[a-z0-9-]+$'
-          description: The built-in template of a template check, which ipso deliver writes as the ref of the entry with no file (ADR-0165). Absent for a Rego or llm check, and when decision_version is not version_in_force.
+          description: The built-in template of a template check, which ipso deliver writes as the ref of the entry with no file. Absent for a Rego or llm check, and when decision_version is not version_in_force.
         max_age_days:
           type: integer
           minimum: 1
@@ -4352,11 +4352,11 @@ components:
           type: boolean
         allow_agent_proposal_relations:
           type: boolean
-          description: Compare each new agent proposal with the decisions in force through the LLM gateway and show the hint in the inbox (ADR-0172). Off when left out of a request; every response carries it.
+          description: Compare each new agent proposal with the decisions in force through the LLM gateway and show the hint in the inbox. Off when left out of a request; every response carries it.
         advisory_repositories:
           type: array
           maxItems: 100
-          description: The repositories, as owner/name, whose pull requests send diff hunks through the LLM gateway to evaluate llm-advisory checks (ADR-0174). Names are stored in lowercase, sorted and once each. Empty when left out of a request; every response carries it.
+          description: The repositories, as owner/name, whose pull requests send diff hunks through the LLM gateway to evaluate llm-advisory checks. Names are stored in lowercase, sorted and once each. Empty when left out of a request; every response carries it.
           items:
             type: string
             pattern: '^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$'

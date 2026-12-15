@@ -2,7 +2,7 @@
 
 ## Local LLM evals
 
-Live recordings for the `local` eval route (`Qwen3-4B-Q4_K_M`) run on developer hardware through `scripts/evals-local.sh` rather than on GitHub Actions (`ADR-0173`). `ci / test` replays `internal/evals/testdata/cassette.json` on every pull request, and `evals-provider.yml` runs the production route (`mistral-medium-latest`) on `main`.
+Live recordings for the `local` eval route (`Qwen3-4B-Q4_K_M`) run on developer hardware through `scripts/evals-local.sh` rather than on GitHub Actions. `ci / test` replays `internal/evals/testdata/cassette.json` on every pull request, and `evals-provider.yml` runs the production route (`mistral-medium-latest`) on `main`.
 
 - When a change modifies `internal/proposals/**`, `internal/llmgw/**`, or `internal/evals/**`, run `./scripts/evals-local.sh` once before committing or opening a pull request. Do not run it after every intermediate edit.
 - Use default mode (`./scripts/evals-local.sh`) to verify that live scores hold against the committed baseline and floors without modifying `internal/evals/testdata/cassette.json`.
@@ -12,4 +12,6 @@ Live recordings for the `local` eval route (`Qwen3-4B-Q4_K_M`) run on developer 
 
 ## Documentation
 
-- This repository is public. Cite decision records and specification sections as plain text (`ADR-NNNN`, section N), never as a link to a private repository, and state on the page the reasoning a reader needs (`ADR-0182`).
+- This repository is public. Describe observable behavior, requirements and limits directly in guides, examples and OpenAPI prose. Link only to public sources.
+- Omit internal decision identifiers and titles, private specification citations, work item references, names and links of nonpublic repositories, and internal design rationale, even in plain text. Keep generic decision record concepts and user examples.
+- After editing `api/openapi.yaml`, run `npm run api:types` and `npm run api:check` from `web/` to keep generated declarations in sync.

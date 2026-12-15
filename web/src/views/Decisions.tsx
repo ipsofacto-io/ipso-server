@@ -147,7 +147,7 @@ export function DecisionsView() {
       </div>
 
       {pages.status === 'loading' ? <Loading what="decisions" variant="table" /> : null}
-      {pages.status === 'error' && pages.error ? <ErrorNotice error={pages.error} /> : null}
+      {pages.status === 'error' && pages.error ? <ErrorNotice error={pages.error} onRetry={pages.reload} /> : null}
       {pages.status === 'ready' && pages.items.length === 0 ? (
         activeQuery ? (
           <EmptyState
@@ -160,6 +160,8 @@ export function DecisionsView() {
           >
             Try a broader topic or clear the full-text search.
           </EmptyState>
+        ) : valid || known ? (
+          <EmptyState title="No decisions at the selected times.">Change the times or choose Now to see current decisions.</EmptyState>
         ) : (
           <EmptyState title="No decisions yet.">Your first receipt will appear here.</EmptyState>
         )
@@ -167,7 +169,12 @@ export function DecisionsView() {
       {pages.status === 'ready' && pages.items.length > 0 ? (
         <>
           {shown.length === 0 ? (
-            <p className="muted">No loaded decision matches this filter.</p>
+            <div className="p-row-gap">
+              <p className="muted" role="status">No loaded decision matches this filter.</p>
+              <button type="button" className="p-btn p-btn-secondary p-btn-sm" onClick={() => setFilter('')}>
+                Clear filter
+              </button>
+            </div>
           ) : (
             <DecisionRows decisions={shown} caption="Decisions in force" />
           )}

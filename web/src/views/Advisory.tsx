@@ -151,12 +151,13 @@ export function AdvisoryView() {
 
       {pages.status === 'loading' ? <Loading what="advisory verdicts" variant="stack" /> : null}
       {pages.status === 'error' && pages.error ? <ErrorNotice error={pages.error} onRetry={pages.reload} /> : null}
-      {pages.status === 'ready' && pages.items.length === 0 ? (
-        <EmptyState title="No advisory verdicts match.">
-          {hasFilters ? 'Adjust or clear the filters to see other advisory verdicts.' : 'Advisory verdicts appear here once opted-in repositories evaluate llm-advisory checks on open pull requests.'}
+      {pages.status === 'ready' && !pages.error && pages.items.length === 0 ? (
+        <EmptyState title={hasFilters ? 'No advisory verdicts match.' : 'No advisory verdicts yet.'}>
+          {hasFilters ? 'Adjust or clear the filters to see other advisory verdicts.' : 'Verdicts appear when an opted-in repository runs an llm-advisory check on an open pull request.'}
         </EmptyState>
       ) : null}
       {pages.items.length > 0 ? <AdvisoryVerdictsList verdicts={pages.items} showDecision headingLevel={2} /> : null}
+      {pages.status === 'ready' && pages.error ? <ErrorNotice error={pages.error} /> : null}
       <LoadMore hasMore={pages.hasMore} loading={pages.loadingMore} onClick={pages.loadMore} />
     </Page>
   );
