@@ -1,7 +1,7 @@
+import { Cpu } from '@phosphor-icons/react';
 import { Link } from 'react-router';
 
 import type { AdvisoryPlace, AdvisoryVerdict } from '../api/types';
-import { Status, type StatusTone } from '../brand';
 import { formatTime } from '../lib/format';
 import { decisionPath } from '../state/decision';
 import { ModelLabel } from './ModelLabel';
@@ -10,10 +10,10 @@ import { ExternalLink } from './Safe';
 
 export const ADVISORY_VERDICT_NOTICE = 'AI-generated advisory verdict. Does not block a merge or count toward compliance.';
 
-const ASSESSMENT_STATUS: Record<AdvisoryVerdict['assessment'], { tone: StatusTone; label: string }> = {
-  deviates: { tone: 'needs-review', label: 'Deviates (advisory)' },
-  complies: { tone: 'verified', label: 'Complies (advisory)' },
-  unclear: { tone: 'verifying', label: 'Unclear (advisory)' },
+const ASSESSMENT_LABEL: Record<AdvisoryVerdict['assessment'], string> = {
+  deviates: 'Deviates',
+  complies: 'Complies',
+  unclear: 'Unclear',
 };
 
 function formatPlace(place: AdvisoryPlace): string {
@@ -39,7 +39,6 @@ export function AdvisoryVerdictsList({
   return (
     <ul className="p-record-list" aria-label="Advisory verdicts">
       {verdicts.map((verdict) => {
-        const badge = ASSESSMENT_STATUS[verdict.assessment] ?? { tone: 'verifying' as const, label: `${verdict.assessment} (advisory)` };
         const headingText = verdict.decision_title || verdict.decision_id;
         return (
           <li key={verdict.id}>
@@ -48,7 +47,10 @@ export function AdvisoryVerdictsList({
                 <Heading className="p-queue-title">
                   {showDecision ? <Link to={decisionPath(verdict.decision_id)}>{headingText}</Link> : `Check #${verdict.check_index}`}
                 </Heading>
-                <Status tone={badge.tone}>{badge.label}</Status>
+                <span className="state-label">
+                  <Cpu size={16} aria-hidden="true" />
+                  {ASSESSMENT_LABEL[verdict.assessment] ?? verdict.assessment} (advisory)
+                </span>
               </header>
               <p className="p-queue-body">{verdict.reason}</p>
               {verdict.cited.length > 0 ? (

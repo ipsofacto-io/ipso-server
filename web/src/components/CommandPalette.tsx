@@ -48,7 +48,7 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const listId = useId();
   const itemPrefix = useId();
@@ -155,11 +155,15 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
     setActiveIndex(0);
   }, [query]);
 
-  if (!open) return null;
-
   const safeIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : -1;
   const activeItem = safeIndex >= 0 ? filtered[safeIndex] : undefined;
   const activeDomId = activeItem ? `${itemPrefix}-${activeItem.id}` : undefined;
+
+  useEffect(() => {
+    if (open && activeDomId) document.getElementById(activeDomId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeDomId]);
+
+  if (!open) return null;
 
   function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
@@ -167,6 +171,14 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
       onClose();
       return;
     }
+    // The combobox owns option focus. Only the filter and Close are tab stops.
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      if (event.target === inputRef.current) closeRef.current?.focus();
+      else inputRef.current?.focus();
+      return;
+    }
+    if (event.target !== inputRef.current) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       if (filtered.length > 0) setActiveIndex((i) => (i + 1) % filtered.length);
@@ -194,22 +206,6 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
       }
       return;
     }
-    if (event.key === 'Tab') {
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('input, button:not([disabled])'));
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
   }
 
   return (
@@ -220,7 +216,6 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
       }}
     >
       <div
-        ref={dialogRef}
         className="p-cmdk-dialog"
         role="dialog"
         aria-modal="true"
@@ -243,11 +238,15 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
             aria-autocomplete="list"
             aria-label="Filter commands"
           />
-          <kbd className="p-kbd">Esc</kbd>
+          <button ref={closeRef} type="button" className="p-btn p-btn-secondary p-btn-sm" onClick={onClose}>
+            Close
+          </button>
         </div>
         <div id={listId} className="p-cmdk-list" role="listbox" aria-label="Commands">
           {grouped.length === 0 ? (
-            <div className="p-cmdk-empty">No matching commands.</div>
+            <div className="p-cmdk-empty" role="option" aria-disabled="true" aria-selected="false">
+              No matching commands. Try a page name or clear the filter.
+            </div>
           ) : (
             grouped.map(({ group, entries }) => {
               const groupLabelId = `${itemPrefix}-group-${group.toLowerCase().replace(/[^a-z]+/g, '-')}`;
@@ -265,9 +264,12 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
                         id={`${itemPrefix}-${item.id}`}
                         type="button"
                         role="option"
+                        tabIndex={-1}
                         aria-selected={isSelected}
                         className="p-cmdk-item"
-                        onMouseEnter={() => setActiveIndex(flatIndex)}
+                        onMouseMove={() => {
+                          if (!isSelected) setActiveIndex(flatIndex);
+                        }}
                         onClick={() => item.run()}
                       >
                         <ItemIcon size={16} weight="regular" aria-hidden="true" />

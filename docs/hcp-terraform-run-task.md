@@ -2,7 +2,7 @@
 
 ## Context
 
-`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run. The contract is ADR-0065 in `ipsofacto-io/ipso-spec`.
+`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run.
 
 ## Problem
 
@@ -14,7 +14,7 @@ The service has no database and no tenant data, and one service holds one bundle
 
 ## Solution
 
-`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run. The contract is ADR-0065 in `ipsofacto-io/ipso-spec`. The service has no database and no tenant data, and one service holds one bundle.
+`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run. The service has no database and no tenant data, and one service holds one bundle.
 
 ### Build the bundle
 
@@ -49,7 +49,7 @@ ipso-server runtasks
 | `IPSO_RUNTASK_PLAN_HOSTS` | Optional. Comma-separated hosts a plan download may redirect to, `archivist.terraform.io` by default. Set it with `IPSO_RUNTASK_HOST` |
 | `IPSO_LISTEN_ADDR` | Listen address, `:8080` by default |
 
-For a customer who keeps plans inside their own network, the enterprise binary splits this service in two: a gateway in the control plane that checks the signature and queues the task, and an agent in the customer cluster that downloads the plan, evaluates it with its own bundle, and reports to the run (ADR-0144). The package `runtask` holds both halves. The control plane never reads the plan.
+For a customer who keeps plans inside their own network, the enterprise binary splits this service in two: a gateway in the control plane that checks the signature and queues the task, and an agent in the customer cluster that downloads the plan, evaluates it with its own bundle, and reports to the run. The package `runtask` holds both halves. The control plane never reads the plan.
 
 The listener speaks plain HTTP, so put TLS and a rate limit in front of it. HCP Terraform has to reach the host over HTTPS. `GET /healthz` answers 204. It says nothing about HCP Terraform.
 
@@ -101,7 +101,7 @@ The tests run against a fake API that follows the published contract. On 2026-11
 | A plan that breaks a blocking decision | The task reported `failed` with "1 blocking, 0 could not be evaluated, 1 warnings, 0 waived, 0 passed". The run ended with `Task Stage failed`, and no apply was offered |
 | A plan that breaks only a warning decision | The task reported `passed` with "0 blocking, 0 could not be evaluated, 1 warnings, 0 waived, 1 passed", and the apply was offered |
 | A request with a wrong `X-TFC-Task-Signature` | The service answered 401 |
-| Saving the task | HCP Terraform sent a signed request that belongs to no run, and the save succeeded on the 200. The service then also reported a result for it, which HCP Terraform refused with 401. A request outside the four run stages now does no work (ADR-0080) |
+| Saving the task | HCP Terraform sent a signed request that belongs to no run, and the save succeeded on the 200. The service then also reported a result for it, which HCP Terraform refused with 401. A request outside the four run stages now does no work |
 
 The service logged the plan hash and the check counts of each run, and nothing from the plan.
 

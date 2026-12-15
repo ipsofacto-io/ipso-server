@@ -85,7 +85,7 @@ function Raw({ value, title }: { value: unknown; title: string }) {
   return (
     <details>
       <summary>{title}</summary>
-      <div className="p-code-wrap">
+      <div className="p-code-wrap" role="group" aria-label={title} tabIndex={0}>
         <Code lang="json">{preview(value, RAW_LIMIT)}</Code>
       </div>
     </details>
@@ -247,7 +247,7 @@ function DraftedCheck({ proposal, report }: { proposal: CheckProposal; report: (
       <Advisory />
       <details>
         <summary>Policy</summary>
-        <div className="p-code-wrap">
+        <div className="p-code-wrap" role="group" aria-label="Policy source" tabIndex={0}>
           <Code lang="rego">{rego}</Code>
         </div>
       </details>

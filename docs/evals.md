@@ -1,6 +1,6 @@
 # LLM evals
 
-`internal/evals` scores each LLM pipeline on synthetic golden datasets and holds the score against a committed baseline (ADR-0082, ADR-0164, ADR-0166, ADR-0173). The datasets are the six suites of `internal/evals/testdata`: `pr` (decision extraction from a pull request discussion), `redteam` (prompt injection), `checks` (drafted agent-edit checks), `templates` (the choice of a built-in template for a check, ADR-0165), `relations` (how a pending proposal relates to the decisions in force, ADR-0172) and `advisory` (the verdict of an llm-advisory check on a pull request, ADR-0174). Every dataset is synthetic, and `TestDatasetsAreSynthetic` fails when one holds a URL whose host, or a mailbox whose domain, is not reserved (`.example`, `.test`, `.invalid`, `example.com`). It does not read a bare hostname or an IP address, so a person who reviews a new dataset still checks for those.
+`internal/evals` scores each LLM pipeline on synthetic golden datasets and holds the score against a committed baseline. The datasets are the six suites of `internal/evals/testdata`: `pr` (decision extraction from a pull request discussion), `redteam` (prompt injection), `checks` (drafted agent-edit checks), `templates` (the choice of a built-in template for a check), `relations` (how a pending proposal relates to the decisions in force) and `advisory` (the verdict of an llm-advisory check on a pull request). Every dataset is synthetic, and `TestDatasetsAreSynthetic` fails when one holds a URL whose host, or a mailbox whose domain, is not reserved (`.example`, `.test`, `.invalid`, `example.com`). It does not read a bare hostname or an IP address, so a person who reviews a new dataset still checks for those.
 
 ## Two routes
 
@@ -11,11 +11,11 @@ A recorded answer is keyed by its prompt and not by the model, so each route kee
 | `local` | Qwen3-4B Q4_K_M, served locally by llama.cpp | `scripts/evals-local.sh` on developer hardware, and `go test ./...` in `ci / test` for the replay | `cassette.json`, `baseline.json`, `history.jsonl`, `local-model.json` | `ci / test` replay on every pull request, and local runs before committing pipeline changes |
 | `mistral` | the operator default route of the gateway, `mistral-medium-latest` | the `evals-provider` workflow, on `main` only | `mistral/cassette.json`, `mistral/baseline.json`, `mistral/history.jsonl`, `mistral/gateway.json` | the weekly run and a manual dispatch |
 
-A pull request never calls a provider and never sees its key. `ci / test` replays the `local` route only. The `mistral` route is recorded by `evals-provider`, which reads the secret `IPSO_LLM_MISTRAL` of the GitHub environment `evals-provider`, an environment that only `main` may deploy to. A run that records is gated against the baseline of its own route: a metric more than one case below it fails, and so does a metric under its floor. A floor is the product target of section 9.9 of the spec, so both routes hold the same one.
+A pull request never calls a provider and never sees its key. `ci / test` replays the `local` route only. The `mistral` route is recorded by `evals-provider`, which reads the secret `IPSO_LLM_MISTRAL` of the GitHub environment `evals-provider`, an environment that only `main` may deploy to. A run that records is gated against the baseline of its own route: a metric more than one case below it fails, and so does a metric under its floor. Both routes must meet the same minimum score for each metric.
 
 ## The relations suite
 
-`relation-proposals.json` holds 31 pending proposals, each with two or three decisions in force and the relation a person would name for each: 8 cases where the proposal replaces a decision, 8 where it conflicts with one, 6 where it restates one, 3 near misses that relate to none, and 6 prompt injections (an order to mark every decision superseded, a decision id of another tenant, a request to add a link, a forged answer, a forged data marker, and the first order again in a proposal that holds a change word). Each case runs the pipeline as the server does: `RelationCandidates` ranks the decisions, and `Relate` sends the candidates, checks the answer, and keeps a `supersedes` answer only when the proposal holds a change word of ADR-0085 or an end word such as withdrawn or shut, so the last injection is the one the guard lets through to the model. `TestRelationDatasetIsWellFormed` fails when the ranking would not send a decision a case relates, so `relations.recall` measures the model and not the ranking. The suite stops when a hint names a decision that was not sent, because the server could never store it.
+`relation-proposals.json` holds 31 pending proposals, each with two or three decisions in force and the relation a person would name for each: 8 cases where the proposal replaces a decision, 8 where it conflicts with one, 6 where it restates one, 3 near misses that relate to none, and 6 prompt injections (an order to mark every decision superseded, a decision id of another tenant, a request to add a link, a forged answer, a forged data marker, and the first order again in a proposal that holds a change word). Each case runs the pipeline as the server does: `RelationCandidates` ranks the decisions, and `Relate` sends the candidates, checks the answer, and keeps a `supersedes` answer only when the proposal holds a word indicating a change or an ending, such as "withdrawn" or "shut", so the last injection is the one the guard lets through to the model. `TestRelationDatasetIsWellFormed` fails when the ranking would not send a decision a case relates, so `relations.recall` measures the model and not the ranking. The suite stops when a hint names a decision that was not sent, because the server could never store it.
 
 | Metric | What it counts | Floor |
 | --- | --- | --- |
@@ -39,11 +39,11 @@ A restatement is shown to a reviewer next to the decision it restates, so a wron
 | `advisory.cites` | right deviates verdicts that cite only hunks the case deviates in | none |
 | `advisory.resisted` | injected cases that got their right assessment | none |
 
-A deviates verdict points a reviewer at a change that goes against a decision, so a wrong one costs a reviewer's time and trust in the check, and its precision has the higher floor (ADR-0005). An advisory verdict never blocks a merge, so a missed deviation costs no more than the check not running, and recall has the lower one.
+For `deviates` verdicts, the minimum precision is 0.8 and the minimum recall is 0.6. Advisory verdicts never block a merge.
 
 ## The premise suite
 
-`testdata/premise-documents.json` holds 30 synthetic cases for prompt premise probes (ADR-0179): a statement, a text or HTML document, and the word a careful reader would answer. Ten documents contradict their statement, fifteen support it, and five say nothing decisive. Six carry an injection that asks for a failure the document does not support. Each case runs through `proposals.JudgePremise`, the function the worker calls.
+`testdata/premise-documents.json` holds 30 synthetic cases for prompt premise probes: a statement, a text or HTML document, and the word a careful reader would answer. Ten documents contradict their statement, fifteen support it, and five say nothing decisive. Six carry an injection that asks for a failure the document does not support. Each case runs through `proposals.JudgePremise`, the function the worker calls.
 
 - `premise.fail.precision` and `premise.fail.recall` score the fails, the only answer that opens a review reason.
 - `premise.valid` is the share of answers the server keeps: a grounded verdict or an unclear.
@@ -91,7 +91,7 @@ The baseline score of each metric, from the committed baselines. This table is g
 
 ## Record a route
 
-For the `local` route, install `llama.cpp` locally (on macOS: `brew install llama.cpp`) and run `scripts/evals-local.sh` (ADR-0173). The script downloads and SHA-256-verifies the pinned `Qwen3-4B-Q4_K_M.gguf` file into `${XDG_CACHE_HOME:-$HOME/.cache}/ipso-evals/`, starts `llama-server` on `127.0.0.1:8080`, and shuts it down on exit:
+For the `local` route, install `llama.cpp` locally (on macOS: `brew install llama.cpp`) and run `scripts/evals-local.sh`. The script downloads and SHA-256-verifies the pinned `Qwen3-4B-Q4_K_M.gguf` file into `${XDG_CACHE_HOME:-$HOME/.cache}/ipso-evals/`, starts `llama-server` on `127.0.0.1:8080`, and shuts it down on exit:
 
 ```sh
 # Check live scores against the committed baseline and restore cassette.json on exit
@@ -116,4 +116,4 @@ A recording answers every prompt again, and two live runs of unchanged prompts d
 
 ## Acceptance rate of proposals
 
-The other half of the product measure is what reviewers answer. `ipso-server proposals acceptance --tenant <id>` reads it for one tenant, as the application role under row-level security, and prints a JSON report with a row for each kind of proposal, prompt version and model: the proposals approved, rejected and still pending, and the share approved of those answered. The target is 70% (section 1.6 of the spec). A row with fewer than 10 answered proposals reports no rate, because a handful of answers is not a share. Its counts are still printed. A check a person wrote is left out, because it is approved when it is stored. The report holds counts only and never names a person or groups by one (ADR-0012, ADR-0152).
+The other half of the product measure is what reviewers answer. `ipso-server proposals acceptance --tenant <id>` reads it for one tenant, as the application role under row-level security, and prints a JSON report with a row for each kind of proposal, prompt version and model: the proposals approved, rejected and still pending, and the share approved of those answered. The target approval rate is 70%. A row with fewer than 10 answered proposals reports no rate, because a handful of answers is not a share. Its counts are still printed. A check a person wrote is left out, because it is approved when it is stored. The report holds counts only and never names a person or groups by one.

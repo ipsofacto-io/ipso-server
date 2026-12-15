@@ -39,8 +39,8 @@ export function ErrorNotice({
       text = error.retryAfter ? `Try again in ${error.retryAfter} seconds.` : 'Try again in a moment.';
       break;
     case error.status === 404:
-      title = 'Nothing is here.';
-      text = 'The page or the record does not exist.';
+      title = 'Page or record not found.';
+      text = 'Check the address or return to the list and look for the record.';
       break;
     case error.status === 409:
       title = 'This conflicts with what is recorded.';

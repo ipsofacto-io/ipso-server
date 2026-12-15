@@ -1,6 +1,6 @@
 # Onboard, export, restore and offboard a tenant
 
-`ipso-server tenant` runs the life of a tenant from onboarding to deletion (ADR-0100). These are operator commands. Each prints a JSON report of counts and table names and never a row. An admin of a tenant can also export it through the API, without an operator: see [Export through the API](#export-through-the-api).
+`ipso-server tenant` runs the life of a tenant from onboarding to deletion. These are operator commands. Each prints a JSON report of counts and table names and never a row. An admin of a tenant can also export it through the API, without an operator: see [Export through the API](#export-through-the-api).
 
 | Command | Credential | What it does |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ ipso-server tenant create --tenant 0190a0a0-0000-7000-8000-000000000001 --name a
 - The person is optional, and the four `--person` flags are given together or not at all. A tenant that will receive a restore is created without one.
 - The person becomes the tenant's first `admin`, over the whole tenant, so someone can bind the others ([docs/roles.md](roles.md)). Running it again binds the admin only while the tenant has no admin, so it adds the role to a tenant created before roles existed and a deliberate revoke is kept while another admin remains.
 - Running it again with the same arguments changes nothing. Different arguments are refused. A tenant that already has a wrapped key must open it with the key encryption key in use, so a wrong key stops here.
-- The key encryption key is the base64 of 32 random bytes: `openssl rand -base64 32`. It never reaches the database, only `create` reads it, and the api and the worker never see it. Keep it in the secret store of the deployment, apart from the database and its backups. Until IPSO-64 holds it in a cloud KMS, one key wraps every tenant of the deployment.
+- The key encryption key is the base64 of 32 random bytes: `openssl rand -base64 32`. It never reaches the database, only `create` reads it, and the api and the worker never see it. Keep it in the secret store of the deployment, apart from the database and its backups. One key wraps the data keys of all tenants in the deployment.
 
 ## Bind a GitHub App installation
 
@@ -34,11 +34,11 @@ ipso-server tenant create --tenant 0190a0a0-0000-7000-8000-000000000001 --name a
 ipso-server tenant bind-installation --tenant <id> --installation 12345678 --account acme
 ```
 
-The GitHub App service takes the tenant of a delivery from this binding and never from the payload (ADR-0101), so an installation must be bound before the App does anything for it. The command asks GitHub, as the App, which account the installation is on, and binds nothing unless the installation is this App's and its account is the login given with `--account`. [github-app.md](github-app.md) shows where to find the installation id.
+The GitHub App service takes the tenant of a delivery from this binding and never from the payload, so an installation must be bound before the App does anything for it. The command asks GitHub, as the App, which account the installation is on, and binds nothing unless the installation is this App's and its account is the login given with `--account`. [github-app.md](github-app.md) shows where to find the installation id.
 
 - An installation belongs to one tenant. A second tenant's bind is refused, and the error does not name the owner. Binding the same pair again changes nothing, and a tenant may hold several installations.
 - The tenant must exist and must not have been offboarded.
-- The application role can write a binding once and cannot change it. Offboarding removes a tenant's bindings, which frees the installation for another tenant. When an account uninstalls the App, `ipso-server webhooks` removes that installation's binding once GitHub confirms the installation is gone (ADR-0125). A reinstalled App has a new installation id and needs a new bind.
+- The application role can write a binding once and cannot change it. Offboarding removes a tenant's bindings, which frees the installation for another tenant. When an account uninstalls the App, `ipso-server webhooks` removes that installation's binding once GitHub confirms the installation is gone. A reinstalled App has a new installation id and needs a new bind.
 
 ## Export
 
@@ -67,7 +67,7 @@ An archive is as sensitive as the database. Anyone who holds a recipient's priva
 
 ## Export through the API
 
-An admin of the tenant who is a person can ask for the same export (ADR-0111). The worker makes the archive, so `--role=worker` has to be running for the tenant. The admin gives one age public key, and the archive is encrypted to it and to nobody else.
+An admin of the tenant who is a person can ask for the same export. The worker makes the archive, so `--role=worker` has to be running for the tenant. The admin gives one age public key, and the archive is encrypted to it and to nobody else.
 
 ```sh
 curl -sS -X POST "$IPSO/v1/exports" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"recipient":"age1..."}'
@@ -80,7 +80,7 @@ curl -sS "$IPSO/v1/exports/$ID" -H "Authorization: Bearer $TOKEN"
 curl -sS -o acme.age "$IPSO/v1/exports/$ID/archive" -H "Authorization: Bearer $TOKEN"
 ```
 
-`GET /v1/exports/current` gives the export the tenant holds, in any state, or 404 when there is none (ADR-0115), so an admin finds the export again after the 409 of a second request. The web app has the same flow at `/export` ([web-app.md](web-app.md)), so the export needs no `curl`.
+`GET /v1/exports/current` gives the export the tenant holds, in any state, or 404 when there is none, so an admin finds the export again after the 409 of a second request. The web app has the same flow at `/export` ([web-app.md](web-app.md)), so the export needs no `curl`.
 
 The file is the one `tenant export` writes, so the `age --decrypt` command above opens it and `tenant restore` reads it. The API refuses a recipient that is not exactly one native or hybrid public key, with 400, and never quotes it.
 
@@ -119,6 +119,6 @@ The tombstone, `tenancy.offboarding`, holds the tenant id, the row and job count
 
 ### What the deletion covers
 
-Deletion within 30 days is the commitment of section 10 of the specification, and backups expire within 35 days. The live database is clean when the command exits zero. Backups and point-in-time recovery keep the rows until they expire. While the key encryption key is one for the whole deployment, a backup copy of the wrapped data key stays openable until then. Per-tenant keys in a cloud KMS (IPSO-64) end that wait: scheduling the destruction of the tenant's key at offboarding makes every copy of its ciphertext unrecoverable at once.
+The deletion commitment is 30 days for live data. A successful offboarding command removes the tenant's live rows. Backups and point-in-time recovery can retain those rows until they expire, up to 35 days. The deployment uses a shared key encryption key, so a backed-up copy of the tenant's wrapped data key can still be opened during that time.
 
-Today no tenant data is encrypted under the data key yet. The key exists so that the first secret ipso seals needs no backfill and so that offboarding has a key to destroy.
+Offboarding deletes the live copy of the data key. No tenant data is currently encrypted with that key, so deleting the key does not erase backup data.

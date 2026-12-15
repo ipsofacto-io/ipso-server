@@ -138,7 +138,7 @@ function Archive({ held }: { held: Export }) {
         </a>
       </div>
       <p className="muted">If the new tab shows an error instead of saving a file, wait a minute and try again: the server sends two archives at once.</p>
-      <div className="p-code-wrap">
+      <div className="p-code-wrap" role="region" aria-label="Open the archive" tabIndex={0}>
         <Code title="Open it with stock tools" lang="sh">{`age --decrypt -i key.txt ${file} | gunzip | jq -c .`}</Code>
       </div>
     </div>
