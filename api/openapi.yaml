@@ -1620,7 +1620,7 @@ paths:
         Only a human admin can perform this operation, so an agent receives 403. The export is the
         archive `ipso-server tenant export` writes, and `ipso-server tenant restore` reads it. The
         worker makes it, so the answer is 202 and the export is `pending` until it is `ready`: read it with
-        `get_export`. It is encrypted to the one native or hybrid age public key in `recipient`, which the
+        `get_export`. It is encrypted to the one hybrid age public key in `recipient`, which the
         route refuses with 400 when it cannot read it, and the server never keeps the archive in the clear.
         A tenant holds one current export. While one is pending or running this is 409. A tenant may ask again
         ten minutes after its last export finished or failed, and sooner is 429 with `Retry-After`. A new request
@@ -3460,8 +3460,8 @@ components:
           type: string
           minLength: 1
           maxLength: 4096
-          pattern: '^age1[0-9a-z]+$'
-          description: One native (age1...) or hybrid (age1pq1...) age public key. A private key, a list, a comment and a plugin recipient are 400, and the answer never quotes what was sent.
+          pattern: '^age1pq1[0-9a-z]+$'
+          description: One hybrid (post-quantum) age public key, age1pq1..., as `age-keygen -pq` makes it. A native age1 key, a private key, a list, a comment and a plugin recipient are 400, and the answer never quotes what was sent.
     Export:
       type: object
       additionalProperties: false

@@ -6,7 +6,8 @@ import type { FixtureReply } from '../../fixtures/server.ts';
 import type { Export } from '../api/types';
 import { NOW, renderApp, stubFetch } from '../test/render';
 
-const RECIPIENT = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';
+// The shape of a hybrid age public key. Only the server reads the key itself.
+const RECIPIENT = 'age1pq1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs';
 const ID = '0194f2a0-0000-7000-8000-000000000a01';
 
 beforeEach(() => {

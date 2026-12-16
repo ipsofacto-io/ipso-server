@@ -137,8 +137,9 @@ const (
 	pactHost    = "status.example.com"
 )
 
-// pactRecipient is the age public key of the age documentation, the one the pact asks for an export with.
-const pactRecipient = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+// pactRecipient is the hybrid age public key the pact asks for an export with. It is the one of the web app's
+// pact tests, and aRecipient of the unit tests.
+const pactRecipient = aRecipient
 
 // resetExports deletes every export of tenant A and its parts, through the admin connection.
 func (f *fixture) resetExports(ctx context.Context) error {

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { Export } from '../api/types';
 import { canDownload, checkRecipient, isUnderWay } from './export';
 
-const RECIPIENT = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';
+// The shape of a hybrid age public key. Only the server reads the key itself.
+const RECIPIENT = 'age1pq1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs';
 
 const held = (state: Export['state'], expires = '2026-11-08T00:00:00Z'): Export => ({
   id: '0194f2a0-0000-7000-8000-000000000001',

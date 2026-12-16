@@ -24,9 +24,9 @@ import (
 )
 
 // newRecipient is a key pair: the identity that opens an archive and the public key an admin gives.
-func newRecipient(t *testing.T) (*age.X25519Identity, string) {
+func newRecipient(t *testing.T) (*age.HybridIdentity, string) {
 	t.Helper()
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,8 +291,9 @@ func TestAnExportIsRefusedForARecipientThatIsNotOnePublicKey(t *testing.T) {
 		"a comment":         "# " + key,
 		"a space":           key + " ",
 		"a bad checksum":    corrupted,
+		"a native key":      nativeRecipient,
 		"a plugin":          "age1yubikey1qdoesnotexist",
-		"too long":          "age1" + strings.Repeat("q", 5000),
+		"too long":          "age1pq1" + strings.Repeat("q", 5000),
 		"upper case":        strings.ToUpper(key),
 		"a list of a key":   `["` + key + `"]`,
 		"a hybrid prefix":   "age1pq1",
@@ -369,7 +370,7 @@ func (s scribe) bigExport(parts int) (id uuid.UUID, size int64, sum string) {
 	if err := admin.QueryRowContext(s.t.Context(), `
 		INSERT INTO tenancy.export (tenant_id, requested_by, recipient, state, finished_at, expires_at, bytes, parts, sha256)
 		VALUES ($1, $2, $3, 'ready', now(), now() + interval '1 day', $4, $5, $6) RETURNING id`,
-		tenantA, s.f.callers[personA].Principal, "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", size, parts, hash.Sum(nil)).Scan(&id); err != nil {
+		tenantA, s.f.callers[personA].Principal, aRecipient, size, parts, hash.Sum(nil)).Scan(&id); err != nil {
 		s.t.Fatal(err)
 	}
 	for i, part := range data {

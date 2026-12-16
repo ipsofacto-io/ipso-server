@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"hash"
 	"regexp"
-	"strings"
 	"time"
 
 	"filippo.io/age"
@@ -59,9 +58,9 @@ var (
 	// ErrExportNotReady is returned when an archive is asked for before the job has finished it, or after it
 	// failed.
 	ErrExportNotReady = errors.New("the export is not ready")
-	// ErrBadRecipient is returned for a recipient that is not one native or hybrid age public key. The text
-	// never quotes what was given, which might be a private key pasted by mistake.
-	ErrBadRecipient = errors.New("a recipient is not an age public key")
+	// ErrBadRecipient is returned for a recipient that is not one hybrid age public key. The text never quotes
+	// what was given, which might be a private key pasted by mistake.
+	ErrBadRecipient = errors.New("a recipient is not a hybrid age public key")
 	// ErrExportTooLarge is returned when the archive would pass MaxStoredExport.
 	ErrExportTooLarge = errors.New("the export is larger than the API keeps")
 )
@@ -74,25 +73,17 @@ func (*TooSoonError) Error() string {
 	return "the last export finished too recently to ask for another"
 }
 
-// recipientText is the bech32 text of a native (age1...) or hybrid (age1pq1...) recipient, so a value that
-// cannot be one, a comment, a second line or a private key, is refused before it is parsed.
-var recipientText = regexp.MustCompile(`^age1[0-9a-z]+$`)
+// recipientText is the bech32 text of a hybrid (age1pq1...) recipient, so a value that cannot be one, a native
+// X25519 key, a comment, a second line or a private key, is refused before it is parsed.
+var recipientText = regexp.MustCompile(`^age1pq1[0-9a-z]+$`)
 
-// ParseRecipient reads exactly one native or hybrid age public key. The command line and the API use it, so
-// both accept the same keys.
+// ParseRecipient reads exactly one hybrid (post-quantum) age public key. A native X25519 key is refused
+// (ADR-0196). The command line and the API use it, so both accept the same keys.
 func ParseRecipient(s string) (age.Recipient, error) {
 	if len(s) > maxRecipient || !recipientText.MatchString(s) {
 		return nil, ErrBadRecipient
 	}
-	var (
-		recipient age.Recipient
-		err       error
-	)
-	if strings.HasPrefix(s, "age1pq1") {
-		recipient, err = age.ParseHybridRecipient(s)
-	} else {
-		recipient, err = age.ParseX25519Recipient(s)
-	}
+	recipient, err := age.ParseHybridRecipient(s)
 	if err != nil {
 		return nil, ErrBadRecipient
 	}

@@ -138,7 +138,8 @@ export const EXPORT_PENDING_MS = 3000;
 export const EXPORT_READY_MS = 8000;
 const EXPORT_KEPT_MS = 24 * 60 * 60 * 1000;
 const EXPORT_COOLDOWN_MS = 10 * 60 * 1000;
-const RECIPIENT = /^age1[0-9a-z]+$/;
+/** A hybrid age public key, the only kind the server reads (ADR-0196). */
+const RECIPIENT = /^age1pq1[0-9a-z]+$/;
 /** What a download of the stand-in sends. It is not encrypted and it is not a tenant export. */
 export const EXPORT_ARCHIVE = 'age-encryption.org/v1\nThis is the archive of the fixtures server. It is not encrypted and it is not a tenant export.\n';
 export const EXPORT_BYTES = new TextEncoder().encode(EXPORT_ARCHIVE).length;

@@ -53,9 +53,9 @@ func (s *stack) exportParts(t *testing.T, tenant, id uuid.UUID) int {
 	return n
 }
 
-func newKey(t *testing.T) (*age.X25519Identity, string) {
+func newKey(t *testing.T) (*age.HybridIdentity, string) {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestTheWorkerMakesAnExportReadyForItsOwnTenantOnly(t *testing.T) {
 	}
 }
 
-func mustIdentity(t *testing.T) *age.X25519Identity {
+func mustIdentity(t *testing.T) *age.HybridIdentity {
 	t.Helper()
 	id, _ := newKey(t)
 	return id

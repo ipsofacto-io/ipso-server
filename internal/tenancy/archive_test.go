@@ -14,9 +14,9 @@ import (
 	"github.com/google/uuid"
 )
 
-func testIdentity(t *testing.T) *age.X25519Identity {
+func testIdentity(t *testing.T) *age.HybridIdentity {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func testHeader(tables ...string) header {
 }
 
 // writeArchive writes tables with the real writer. rows maps a table to its JSON rows.
-func writeArchive(t *testing.T, id *age.X25519Identity, h header, rows map[string][]string) []byte {
+func writeArchive(t *testing.T, id *age.HybridIdentity, h header, rows map[string][]string) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	w, err := newArchiveWriter(&out, []age.Recipient{id.Recipient()}, h)
@@ -62,7 +62,7 @@ func writeArchive(t *testing.T, id *age.X25519Identity, h header, rows map[strin
 }
 
 // sealLines encrypts hand-made lines, so a test can break any rule the writer keeps.
-func sealLines(t *testing.T, id *age.X25519Identity, lines ...string) []byte {
+func sealLines(t *testing.T, id *age.HybridIdentity, lines ...string) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	enc, err := age.Encrypt(&out, id.Recipient())
@@ -84,7 +84,7 @@ func sealLines(t *testing.T, id *age.X25519Identity, lines ...string) []byte {
 
 type rowOut struct{ table, row string }
 
-func readAll(t *testing.T, archive []byte, id *age.X25519Identity) ([]rowOut, error) {
+func readAll(t *testing.T, archive []byte, id *age.HybridIdentity) ([]rowOut, error) {
 	t.Helper()
 	r, err := openArchive(bytes.NewReader(archive), []age.Identity{id})
 	if err != nil {

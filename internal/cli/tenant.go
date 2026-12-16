@@ -23,7 +23,7 @@ const tenantKEKEnv = "IPSO_TENANT_KEK"
 
 const tenantUsage = `usage:
   ipso-server tenant create --tenant <id> --name <name> [--person <id> --person-name <name> --issuer <url> --subject <subject>]
-  ipso-server tenant export --tenant <id> --recipient <age public key> [--recipient ...] --out <file>
+  ipso-server tenant export --tenant <id> --recipient <hybrid age public key> [--recipient ...] --out <file>
   ipso-server tenant restore --tenant <id> --identity <age identity file> --in <file>
   ipso-server tenant offboard --tenant <id> --confirm <name of the tenant>
   ipso-server tenant bind-installation --tenant <id> --installation <id> --account <login>`
@@ -35,8 +35,9 @@ create adds the tenant, its wrapped data key, and optionally its first person wi
 identity provider's subject to them and the admin role over the tenant (ADR-0108). It runs as the application role from ` + databaseEnv + `, reads the key encryption
 key from ` + tenantKEKEnv + ` (base64 of 32 bytes), and is safe to run again with the same arguments.
 
-export writes every row of the tenant to an age file for the recipients, as the application role. The file is
-created with mode 0600 and removed when the export fails.
+export writes every row of the tenant to an age file for the recipients, as the application role. Each recipient
+is a hybrid (post-quantum) age public key, age1pq1..., which age-keygen -pq makes; a native age1 key is refused
+(ADR-0196). The file is created with mode 0600 and removed when the export fails.
 
 restore reads such a file into a tenant that create made without a person and that has no other rows. It runs as
 the migration role from ` + migrateDatabaseEnv + `, which the install allows to skip triggers for one transaction.
@@ -217,7 +218,7 @@ func tenantExport(ctx context.Context, args []string, stdout, stderr io.Writer, 
 	for _, recipient := range recipients {
 		key, err := tenancy.ParseRecipient(recipient)
 		if err != nil {
-			fprintf(stderr, "tenant export: a --recipient is not an age public key (age1...)\n")
+			fprintf(stderr, "tenant export: a --recipient is not a hybrid age public key (age1pq1..., from age-keygen -pq)\n")
 			return 2
 		}
 		keys = append(keys, key)

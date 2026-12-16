@@ -258,7 +258,8 @@ describe('the premise routes of the fixtures server', () => {
 });
 
 describe('the export routes of the fixtures server', () => {
-  const RECIPIENT = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';
+  // The shape of a hybrid age public key, which is all the stand-in checks.
+  const RECIPIENT = 'age1pq1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs';
   const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
   const get = (path: string, state: ReturnType<typeof newFixtureState>, when = NOW, signedIn = true) =>
     respond({ method: 'GET', url: path, cookie: signedIn ? cookie : '' }, when, state);
@@ -276,6 +277,7 @@ describe('the export routes of the fixtures server', () => {
     expect(post('/v1/exports', { recipient: 'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQ' }).reply.status).toBe(400);
     expect(post('/v1/exports', { recipient: RECIPIENT, extra: 1 }).reply.status).toBe(400);
     expect(post('/v1/exports', { recipient: `${RECIPIENT}\n${RECIPIENT}` }).reply.status).toBe(400);
+    expect(post('/v1/exports', { recipient: 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p' }).reply.status).toBe(400);
   });
 
   it('makes the export pending, then running, then ready, and sends the archive only then', () => {

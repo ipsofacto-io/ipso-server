@@ -12,59 +12,48 @@ import (
 	"filippo.io/age"
 )
 
-func TestParseRecipientReadsOneNativeOrHybridPublicKey(t *testing.T) {
-	native, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestParseRecipientReadsOneHybridPublicKey(t *testing.T) {
 	hybrid, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, key := range map[string]string{"native": native.Recipient().String(), "hybrid": hybrid.Recipient().String()} {
-		t.Run(name, func(t *testing.T) {
-			got, err := ParseRecipient(key)
-			if err != nil || got == nil {
-				t.Fatalf("ParseRecipient(%s key) = %v, %v", name, got, err)
-			}
-			// The key it returns encrypts to the holder of the private key, and to nobody else.
-			var archive bytes.Buffer
-			w, err := age.Encrypt(&archive, got)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, _ = io.WriteString(w, "synthetic")
-			if err := w.Close(); err != nil {
-				t.Fatal(err)
-			}
-			var identity age.Identity = native
-			if name == "hybrid" {
-				identity = hybrid
-			}
-			r, err := age.Decrypt(&archive, identity)
-			if err != nil {
-				t.Fatalf("the holder of the private key cannot open it: %v", err)
-			}
-			if text, _ := io.ReadAll(r); string(text) != "synthetic" {
-				t.Fatalf("opened %q", text)
-			}
-		})
+	got, err := ParseRecipient(hybrid.Recipient().String())
+	if err != nil || got == nil {
+		t.Fatalf("ParseRecipient(hybrid key) = %v, %v", got, err)
+	}
+	// The key it returns encrypts to the holder of the private key, and to nobody else.
+	var archive bytes.Buffer
+	w, err := age.Encrypt(&archive, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(w, "synthetic")
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := age.Decrypt(&archive, hybrid)
+	if err != nil {
+		t.Fatalf("the holder of the private key cannot open it: %v", err)
+	}
+	if text, _ := io.ReadAll(r); string(text) != "synthetic" {
+		t.Fatalf("opened %q", text)
 	}
 }
 
 func TestParseRecipientRefusesAnythingElseWithoutQuotingIt(t *testing.T) {
-	native, err := age.GenerateX25519Identity()
+	hybrid, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := native.Recipient().String()
-	other, err := age.GenerateX25519Identity()
+	key := hybrid.Recipient().String()
+	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, value := range map[string]string{
 		"empty":                    "",
-		"a private key":            native.String(),
+		"a native X25519 key":      nativeX25519Recipient,
+		"a private key":            hybrid.String(),
 		"a word":                   "hunter2",
 		"the prefix alone":         "age1",
 		"a key with a bad letter":  key[:len(key)-1] + "b",
@@ -77,7 +66,7 @@ func TestParseRecipientRefusesAnythingElseWithoutQuotingIt(t *testing.T) {
 		"a plugin recipient":       "age1yubikey1qdoesnotexist",
 		"an ssh key":               "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ",
 		"a hybrid prefix, no body": "age1pq1",
-		"a very long key":          "age1" + strings.Repeat("q", maxRecipient),
+		"a very long key":          "age1pq1" + strings.Repeat("q", maxRecipient),
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := ParseRecipient(value)
@@ -90,6 +79,10 @@ func TestParseRecipientRefusesAnythingElseWithoutQuotingIt(t *testing.T) {
 		})
 	}
 }
+
+// nativeX25519Recipient is a well-formed native age public key. ADR-0196 refuses it, because X25519 alone is
+// not post-quantum.
+const nativeX25519Recipient = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 
 // parts is what a partWriter handed to its store.
 type parts struct {
