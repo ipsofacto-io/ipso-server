@@ -1,5 +1,5 @@
 // What the export screen says before it asks (ADR-0115). The server stays the authority on the key: it reads
-// one native or hybrid age public key and answers 400 for anything else, so the only rules here are the ones
+// one hybrid age public key (ADR-0196) and answers 400 for anything else, so the only rules here are the ones
 // that stop a secret leaving the browser or an empty request.
 import type { Export } from '../api/types';
 
@@ -13,7 +13,7 @@ export type RecipientCheck =
 export function checkRecipient(value: string): RecipientCheck {
   const recipient = value.trim();
   if (recipient.toUpperCase().startsWith(PRIVATE_KEY_PREFIX)) {
-    return { ok: false, privateKey: true, error: 'That is a private key. Never paste it here: paste the public key, which starts with age1.' };
+    return { ok: false, privateKey: true, error: 'That is a private key. Never paste it here: paste the public key, which starts with age1pq1.' };
   }
   if (recipient === '') return { ok: false, privateKey: false, error: 'Paste the age public key the archive is encrypted to.' };
   return { ok: true, recipient };

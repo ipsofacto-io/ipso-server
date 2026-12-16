@@ -19,7 +19,7 @@ const POLL_MS = 5000;
 /** The longest delay a timer takes: 2^31 - 1 milliseconds. */
 const MAX_TIMEOUT = 2 ** 31 - 1;
 const CONFLICT = 'An export is already under way. It is shown above once the page has read it again.';
-const INVALID = 'The server could not read the key. Give one age public key, which starts with age1, on one line.';
+const INVALID = 'The server could not read the key. Give one hybrid age public key, which starts with age1pq1, on one line.';
 
 const STATE_TEXT: Record<Export['state'], string> = {
   pending: 'Waiting for the worker',
@@ -176,7 +176,7 @@ function AskForm({ replaces, onAsked }: { replaces: boolean; onAsked: (current: 
   const [tried, setTried] = useState(false);
   const [secret, setSecret] = useState(false);
   const check = checkRecipient(value);
-  const error = secret ? 'That is a private key. Never paste it here: paste the public key, which starts with age1.' : tried && !check.ok ? check.error : undefined;
+  const error = secret ? 'That is a private key. Never paste it here: paste the public key, which starts with age1pq1.' : tried && !check.ok ? check.error : undefined;
   const sending = write.status === 'sending';
 
   async function submit(event: FormEvent) {
@@ -212,7 +212,7 @@ function AskForm({ replaces, onAsked }: { replaces: boolean; onAsked: (current: 
             spellCheck={false}
             value={value}
             error={error}
-            hint="Starts with age1. The archive is encrypted to this key and to nobody else. Keep the private key: ipso never sees it."
+            hint="Starts with age1pq1. Make the key pair with age-keygen -pq (age 1.3 or later). The archive is encrypted to this key and to nobody else. Keep the private key: ipso never sees it."
             onChange={(event) => {
               setSecret(false);
               setValue(event.target.value);

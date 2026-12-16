@@ -222,7 +222,7 @@ func (l *lifecycle) jobs(t *testing.T, tenant string) int {
 	return n
 }
 
-func (l *lifecycle) export(t *testing.T, tenant string, id *age.X25519Identity) ([]byte, tenancy.ExportReport) {
+func (l *lifecycle) export(t *testing.T, tenant string, id *age.HybridIdentity) ([]byte, tenancy.ExportReport) {
 	t.Helper()
 	var out bytes.Buffer
 	report, err := tenancy.Export(t.Context(), l.app, tenancy.ExportOptions{Tenant: uuid.MustParse(tenant), Recipients: []age.Recipient{id.Recipient()}, Out: &out, Command: true})
@@ -232,14 +232,14 @@ func (l *lifecycle) export(t *testing.T, tenant string, id *age.X25519Identity) 
 	return out.Bytes(), report
 }
 
-func (l *lifecycle) restore(archive []byte, tenant string, id *age.X25519Identity, t *testing.T) (tenancy.RestoreReport, error) {
+func (l *lifecycle) restore(archive []byte, tenant string, id *age.HybridIdentity, t *testing.T) (tenancy.RestoreReport, error) {
 	t.Helper()
 	return tenancy.Restore(t.Context(), l.migrator, tenancy.RestoreOptions{Tenant: uuid.MustParse(tenant), Identities: []age.Identity{id}, In: bytes.NewReader(archive)})
 }
 
-func identity(t *testing.T) *age.X25519Identity {
+func identity(t *testing.T) *age.HybridIdentity {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +478,7 @@ func TestExportThenRestoreReproducesTheTenantInAFreshOne(t *testing.T) {
 
 // checkEDRFiles shows one EDR file for each version of each decision, current and history, each of which
 // passes the check that ipso runs on a repository's decisions (ADR-0112).
-func (l *lifecycle) checkEDRFiles(t *testing.T, archive []byte, id *age.X25519Identity, report tenancy.ExportReport) {
+func (l *lifecycle) checkEDRFiles(t *testing.T, archive []byte, id *age.HybridIdentity, report tenancy.ExportReport) {
 	t.Helper()
 	versions := l.count(t, "registry.decision_version", tenantA) + l.count(t, "registry.decision_version_history", tenantA)
 	p := open(t, archive, id)
@@ -529,7 +529,7 @@ type partRow struct {
 	Row   json.RawMessage `json:"row"`
 }
 
-func open(t *testing.T, archive []byte, id *age.X25519Identity) parts {
+func open(t *testing.T, archive []byte, id *age.HybridIdentity) parts {
 	t.Helper()
 	dec, err := age.Decrypt(bytes.NewReader(archive), id)
 	if err != nil {
@@ -576,7 +576,7 @@ func line(t *testing.T, v any) []byte {
 }
 
 // seal writes the parts as an archive with a trailer that matches them.
-func seal(t *testing.T, p parts, id *age.X25519Identity) []byte {
+func seal(t *testing.T, p parts, id *age.HybridIdentity) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	enc, err := age.Encrypt(&out, id.Recipient())
@@ -650,7 +650,7 @@ func TestRestoreRefusesABadArchiveAndWritesNothing(t *testing.T) {
 	}
 	cases := map[string]struct {
 		archive []byte
-		id      *age.X25519Identity
+		id      *age.HybridIdentity
 		want    error
 	}{
 		"another identity": {archive, identity(t), tenancy.ErrArchive},

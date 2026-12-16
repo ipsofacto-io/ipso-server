@@ -235,9 +235,9 @@ func TestTenantCreateStopsAtTheStartGateAndReportsFailures(t *testing.T) {
 	}
 }
 
-func recipient(t *testing.T) (*age.X25519Identity, string) {
+func recipient(t *testing.T) (*age.HybridIdentity, string) {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,8 @@ func TestTenantExportRefuses(t *testing.T) {
 	}{
 		"no recipient":               {appValues(nil), []string{"--tenant", testTenant, "--out", out}, 2, "--recipient"},
 		"no output":                  {appValues(nil), []string{"--tenant", testTenant, "--recipient", key}, 2, "--out"},
-		"a recipient that is no key": {appValues(nil), []string{"--tenant", testTenant, "--recipient", "hunter2", "--out", out}, 2, "not an age public key"},
+		"a recipient that is no key": {appValues(nil), []string{"--tenant", testTenant, "--recipient", "hunter2", "--out", out}, 2, "not a hybrid age public key"},
+		"a native key":               {appValues(nil), []string{"--tenant", testTenant, "--recipient", "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "--out", out}, 2, "age-keygen -pq"},
 		"the migration credential":   {appValues(map[string]string{"IPSO_MIGRATE_DATABASE_URL": migrateURL}), []string{"--tenant", testTenant, "--recipient", key, "--out", out}, 1, "migration credential"},
 	} {
 		t.Run(name, func(t *testing.T) {

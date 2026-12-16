@@ -332,7 +332,7 @@ func smuggleInserts() []smuggle {
 		// The policy refuses the row before the foreign keys are asked, so any principal and export id do.
 		{"tenancy.export", `
 			INSERT INTO tenancy.export (tenant_id, requested_by, recipient, expires_at)
-			VALUES ($1::uuid, $2::uuid, 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p', now() + interval '1 day')`, []any{tenantA, decisionKeep}, true},
+			VALUES ($1::uuid, $2::uuid, $3, now() + interval '1 day')`, []any{tenantA, decisionKeep, pgtest.Recipient}, true},
 		{"tenancy.export_part", `INSERT INTO tenancy.export_part (tenant_id, export_id, seq, data) VALUES ($1::uuid, $2::uuid, 0, 'x'::bytea)`, []any{tenantA, decisionKeep}, true},
 		{"verification.upload", `
 			INSERT INTO verification.upload

@@ -358,11 +358,12 @@ func TestOnlyAnExportThatWaitsCanBeMadeAndAnAttemptStartsFromNothing(t *testing.
 		t.Errorf("the header of the archive is %v", header)
 	}
 
-	// A key that the table accepts and the parser does not fails the run with ErrBadRecipient.
+	// A key that the table accepts and the parser does not fails the run with ErrBadRecipient. A native key is
+	// one: an export asked for before ADR-0196 and run after it fails, and is not encrypted to that key.
 	third := newStored(t)
 	if _, err := third.admin.ExecContext(t.Context(), `
 		INSERT INTO tenancy.export (tenant_id, requested_by, recipient, expires_at)
-		VALUES ($1, $2, 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq', now() + interval '1 day')`, tenantA, third.person(t, tenantA)); err != nil {
+		VALUES ($1, $2, 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p', now() + interval '1 day')`, tenantA, third.person(t, tenantA)); err != nil {
 		t.Fatal(err)
 	}
 	var id uuid.UUID

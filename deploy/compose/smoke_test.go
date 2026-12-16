@@ -201,7 +201,7 @@ func TestTheStackServesTheAPIToItsTestUserOnly(t *testing.T) {
 		}
 	})
 	t.Run("an admin exports the tenant and opens the archive with the key it gave", func(t *testing.T) {
-		identity, err := age.GenerateX25519Identity()
+		identity, err := age.GenerateHybridIdentity()
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -43,10 +43,10 @@ The GitHub App service takes the tenant of a delivery from this binding and neve
 ## Export
 
 ```sh
-ipso-server tenant export --tenant <id> --recipient age1... --out acme.age
+ipso-server tenant export --tenant <id> --recipient age1pq1... --out acme.age
 ```
 
-The file is encrypted to the age public keys given with `--recipient` (`age-keygen` makes a pair). It is created with mode 0600, never replaces a file, and is removed when the export fails. The customer opens it with stock tools:
+The file is encrypted to the hybrid (post-quantum) age public keys given with `--recipient`. `age-keygen -pq -o key.txt`, from age 1.3 or later, makes a pair and prints the public key, which starts with `age1pq1`. A native `age1` key, X25519 alone, is refused, because an archive is kept for years and should stay closed to a future quantum computer. Archives made earlier for a native key still open and still restore. It is created with mode 0600, never replaces a file, and is removed when the export fails. The customer opens it with stock tools:
 
 ```sh
 age --decrypt -i key.txt acme.age | gunzip | jq -c 'select(.table == "registry.scope")'
@@ -67,10 +67,10 @@ An archive is as sensitive as the database. Anyone who holds a recipient's priva
 
 ## Export through the API
 
-An admin of the tenant who is a person can ask for the same export. The worker makes the archive, so `--role=worker` has to be running for the tenant. The admin gives one age public key, and the archive is encrypted to it and to nobody else.
+An admin of the tenant who is a person can ask for the same export. The worker makes the archive, so `--role=worker` has to be running for the tenant. The admin gives one hybrid age public key, `age1pq1...`, and the archive is encrypted to it and to nobody else.
 
 ```sh
-curl -sS -X POST "$IPSO/v1/exports" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"recipient":"age1..."}'
+curl -sS -X POST "$IPSO/v1/exports" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"recipient":"age1pq1..."}'
 ```
 
 The answer is 202 with the export in the state `pending`. The worker finds the request within a minute, so read it until it is `ready`, and then download it:
@@ -82,7 +82,7 @@ curl -sS -o acme.age "$IPSO/v1/exports/$ID/archive" -H "Authorization: Bearer $T
 
 `GET /v1/exports/current` gives the export the tenant holds, in any state, or 404 when there is none, so an admin finds the export again after the 409 of a second request. The web app has the same flow at `/export` ([web-app.md](web-app.md)), so the export needs no `curl`.
 
-The file is the one `tenant export` writes, so the `age --decrypt` command above opens it and `tenant restore` reads it. The API refuses a recipient that is not exactly one native or hybrid public key, with 400, and never quotes it.
+The file is the one `tenant export` writes, so the `age --decrypt` command above opens it and `tenant restore` reads it. The API refuses a recipient that is not exactly one hybrid public key, a native `age1` key included, with 400, and never quotes it.
 
 A tenant holds one current export. While one is pending or running a new request is 409. Ten minutes after the last export finished or failed a new request is accepted, and sooner it is 429 with a `Retry-After`. A new request replaces a finished one: the old id is a 404 at once, and its parts are kept for half an hour so that a download in flight can end. An export can be downloaded for 24 hours and is then deleted, with the same half hour of grace. A process sends two archives at once and answers a third with 429 and a `Retry-After`. A tenant whose archive would pass 1 GiB gets an export in the state `failed`: use the operator command for it. The worker's log says why any export failed, and the admin can ask again.
 
