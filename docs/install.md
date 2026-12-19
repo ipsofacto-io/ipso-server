@@ -4,6 +4,8 @@
 
 The supported install is the Helm chart at `charts/ipso` and the Compose bundle at `deploy/bundle`. The file `compose.yaml` in the repository root is the laptop stack, with Dex and a test user, and it is not this install.
 
+See the [control-plane architecture](architecture.md) for how the API and worker share PostgreSQL and which integrations are optional.
+
 ## Problem
 
 A cluster install that creates its own Secret from chart values, or that runs an identity provider inside the chart, puts a credential and a login in the place this chart refuses to own.

@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="634" viewBox="0 0 288 634" role="img" aria-labelledby="title desc">
+  <title id="title">Control-plane components</title>
+  <desc id="desc">Browsers and CLI clients use the API. The API and worker share PostgreSQL, where the optional GitHub App reads installation bindings. CI runs engine checks and can send verdicts to the API.</desc>
+  <style>
+    svg { color: #1d181a; font: 14px 'Instrument Sans', Arial, sans-serif; text-anchor: middle }
+    .surface { fill: #fbf2f3 }
+    text { fill: #696164 }
+    .label { fill: currentColor; font-size: 16px; font-weight: 700; letter-spacing: -.25px }
+    .icon { fill: #ffebf3; stroke: currentColor; stroke-width: 2 }
+    .in, .out { fill: none; stroke: #c03476; stroke-width: 2 }
+    .out { stroke: #0b764d }
+    .note { font: bold 14px 'JetBrains Mono', monospace; letter-spacing: .55px }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #fbf2f3 }
+      .surface { fill: #171214 }
+      text { fill: #b1a8ac }
+      .icon { fill: #3d222c }
+      .in { stroke: #f998bf }
+      .out { stroke: #8be7c0 }
+    }
+  </style>
+  <defs>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r=".9" fill="#8c8485"/>
+    </pattern>
+    <radialGradient id="fade"><stop stop-color="white" stop-opacity=".55"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="field"><rect width="288" height="624" fill="url(#fade)"/></mask>
+    <radialGradient id="ink" cx=".34" cy="0" r="1">
+      <stop stop-color="#51434f"/><stop offset=".6" stop-color="#252026"/><stop offset="1" stop-color="#151114"/>
+    </radialGradient>
+    <filter id="glow" x="-30%" width="160%" y="-60%" height="220%">
+      <feDropShadow dx="0" dy="3" stdDeviation="11" flood-color="#f569a6" flood-opacity=".44"/>
+    </filter>
+  </defs>
+  <rect class="surface" width="288" height="634"/>
+  <rect width="288" height="624" fill="url(#dots)" mask="url(#field)"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(70 26)">
+      <g class="icon">
+        <rect x="-21" y="-18" width="36" height="28" rx="4"/>
+        <path d="M-21-9H15M-15-13.5h1m4 0h1"/>
+        <rect x="-6" y="-3" width="27" height="21" rx="3"/>
+        <path class="in" d="m0 3 4 4-4 4m8 0h6"/>
+      </g>
+      <text class="label" y="43">Browser or CLI</text>
+      <text y="65">Review decisions</text>
+      <text y="83">or fetch checks.</text>
+    </g>
+    <g transform="translate(218 26)">
+      <g class="icon">
+        <path d="M-19 11v-24q0-4 4-4h30q4 0 4 4v24M-22 11h44q-1 6-6 6h-32q-5 0-6-6Z"/>
+        <path class="out" d="m-10-8 5 5-5 5M0 2h9"/>
+      </g>
+      <text class="label" y="43">CI runner</text>
+      <text y="65">Runs engine checks.</text>
+      <text y="83">Can send verdicts.</text>
+    </g>
+    <g class="in">
+      <path d="M70 128v43m-6-6 6 6 6-6"/>
+      <path d="M218 128v43" stroke-dasharray="4 6"/>
+      <path d="m212 165 6 6 6-6"/>
+      <circle class="surface" cx="70" cy="128" r="4"/>
+      <circle class="surface" cx="218" cy="128" r="4"/>
+    </g>
+    <g transform="translate(144 244)">
+      <rect class="surface" x="-114" y="-60" width="228" height="120" rx="24" stroke="#f998bf" filter="url(#glow)"/>
+      <rect x="-109" y="-55" width="218" height="110" rx="19" fill="url(#ink)"/>
+      <rect x="-104" y="-50" width="208" height="100" rx="15" fill="none" stroke="#ffebf3" stroke-opacity=".2"/>
+      <g stroke="#fffcfd" stroke-width="1.8" fill="none">
+        <rect x="-17" y="-37" width="34" height="11" rx="3"/>
+        <rect x="-17" y="-21" width="34" height="11" rx="3"/>
+        <path d="M-11-31.5h7m-7 16h7"/>
+        <path d="M10-31.5h.1M10-15.5h.1" stroke="#f998bf" stroke-width="4"/>
+      </g>
+      <text class="label" y="15" color="#fffcfd">API and web app</text>
+      <text y="36" style="fill:#f998bf">Optional remote MCP</text>
+    </g>
+    <path class="out" d="M134 365V318m-6 6 6-6 6 6"/>
+    <path class="in" d="M154 318v47m-6-6 6 6 6-6"/>
+    <text class="note" x="91" y="346">READS</text>
+    <text class="note" x="201" y="346">WRITES</text>
+    <g transform="translate(144 400)">
+      <g class="icon">
+        <path d="M-18-14v28a18 6 0 0 0 36 0v-28"/>
+        <ellipse cy="-14" rx="18" ry="6"/>
+        <path d="M-18-5a18 6 0 0 0 36 0M-18 4a18 6 0 0 0 36 0"/>
+        <path class="in" d="M10-4h1M10 5h1m-1 9h1"/>
+      </g>
+      <text class="label" y="42">PostgreSQL</text>
+      <text y="63">Registry, audit log</text>
+      <text y="81">and job queue</text>
+    </g>
+    <!-- Route around the database label to the two consumers. -->
+    <path class="out" d="M107 400H51Q29 400 29 422V460Q29 481 49 481Q70 481 70 502" stroke-dasharray="4 6"/>
+    <circle class="out" cx="107" cy="400" r="4"/>
+    <path class="out" d="M70 501v4m-6-6 6 6 6-6"/>
+    <path class="out" d="M181 392h62q22 0 22 22v57q0 19-19 19t-19 15m-6-6 6 6 6-6"/>
+    <path class="in" d="M209 505v-10q0-21 20-21t20-20v-30q0-16-16-16h-52m6-6-6 6 6 6"/>
+    <g transform="translate(70 536)">
+      <g class="icon">
+        <path d="M-12-12v24M12-12v4Q12 3 1 3H-2Q-12 3-12 12"/>
+        <circle cx="-12" cy="-14" r="5"/><circle cx="-12" cy="14" r="5"/>
+        <circle class="in" cx="12" cy="-12" r="6"/>
+      </g>
+      <text class="label" y="42">GitHub App</text>
+      <text y="63">Optional: reads</text>
+      <text y="81">tenant bindings.</text>
+    </g>
+    <g transform="translate(218 536)">
+      <g class="icon">
+        <circle r="18"/>
+        <path d="M0-12v3M-12 0h3M0 12V9M12 0H9"/>
+        <path class="out" d="M0-5v5l6 4"/>
+      </g>
+      <text class="label" y="42">Worker</text>
+      <text y="63">Reads jobs and</text>
+      <text y="81">writes notices.</text>
+    </g>
+  </g>
+</svg>

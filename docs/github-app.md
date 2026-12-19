@@ -2,7 +2,11 @@
 
 ## Context
 
-`ipso-server webhooks` is the service behind the ipso GitHub App. It validates the decision files of a change and annotates the invalid ones in a check run. It does not run engine checks, which stay with [`ipso-action`](https://github.com/ipsofacto-io/ipso-action).
+`ipso-server webhooks` is the service behind the ipso GitHub App. The App and a CI workflow can check the same pull request independently.
+
+![One pull request branches into GitHub App validation and CI engine checks](diagrams/github-app.svg)
+
+The App validates changed decision files and annotates invalid ones in the `ipso / decisions` check run. It does not run engine checks. To check the code or a plan against the decisions, run [`ipso-action`](https://github.com/ipsofacto-io/ipso-action) in CI.
 
 ## Problem
 

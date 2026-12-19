@@ -14,7 +14,9 @@ The service has no database and no tenant data, and one service holds one bundle
 
 ## Solution
 
-`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run. The service has no database and no tenant data, and one service holds one bundle.
+![Run task sequence from bundle verification to the result callback and HCP enforcement](diagrams/hcp-run-task.svg)
+
+At startup, the service verifies the bundle's digest and signature. For each run, it fetches the JSON plan, evaluates it in memory against that bundle and reports `passed` or `failed` to HCP Terraform. A failed mandatory task stops the apply. A failed advisory task shows a warning and lets the apply continue.
 
 ### Build the bundle
 
