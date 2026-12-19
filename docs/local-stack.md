@@ -27,6 +27,8 @@ The values in `.env.example` are test-only, and they are the only place a creden
 
 ### What starts
 
+The [control-plane map](architecture.md) shows how the API, worker and database fit together. Compose starts these services:
+
 - `postgres`: PostgreSQL 18, with the two roles of the install in the README: `ipso_migrate` owns the schema, and `ipso_app` owns nothing and cannot bypass row-level security.
 - `certs`: makes a throwaway CA and a certificate for Dex, because the API only accepts an https issuer. The CA key is deleted after signing.
 - `dex`: the OIDC provider, with the clients `ipso-api` and `other-app` and one test user.

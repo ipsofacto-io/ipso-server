@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="496" viewBox="0 0 288 496" role="img" aria-labelledby="title desc">
+  <title id="title">Two checks on one pull request</title>
+  <desc id="desc">The GitHub App validates decision files and annotates invalid ones in ipso / decisions. Independently, ipso-action runs engine checks on a CI runner and reports a job result.</desc>
+  <style>
+    svg { color: #1d181a; font: 14px 'Instrument Sans', Arial, sans-serif }
+    .surface { fill: #fbf2f3 }
+    text { fill: #696164 }
+    .label { fill: currentColor; font-size: 16px; font-weight: 700; letter-spacing: -.25px }
+    .mono { fill: currentColor; font: bold 14px 'JetBrains Mono', monospace }
+    .icon { fill: #ffebf3; stroke: currentColor; stroke-width: 2 }
+    .result { fill: #dcf8ea }
+    .in, .out { fill: none; stroke: #c03476; stroke-width: 2 }
+    .out { stroke: #0b764d }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #fbf2f3 }
+      .surface { fill: #171214 }
+      text { fill: #b1a8ac }
+      .icon { fill: #3d222c }
+      .result { fill: #123226 }
+      .in { stroke: #f998bf }
+      .out { stroke: #8be7c0 }
+    }
+  </style>
+  <defs>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r=".9" fill="#8c8485"/>
+    </pattern>
+    <radialGradient id="fade"><stop stop-color="white" stop-opacity=".52"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="field"><ellipse cx="96" cy="125" rx="210" ry="144" fill="url(#fade)"/></mask>
+    <radialGradient id="ink" cx=".34" cy="0" r="1">
+      <stop stop-color="#51434f"/><stop offset=".6" stop-color="#252026"/><stop offset="1" stop-color="#151114"/>
+    </radialGradient>
+    <filter id="glow" x="-30%" width="160%" y="-60%" height="220%">
+      <feDropShadow dx="0" dy="3" stdDeviation="11" flood-color="#f569a6" flood-opacity=".44"/>
+    </filter>
+  </defs>
+  <rect class="surface" width="288" height="496"/>
+  <rect width="288" height="496" fill="url(#dots)" mask="url(#field)"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g class="in">
+      <path d="M144 86q0 25-25 25H42q-26 0-26 26v191q0 24 24 24h4m-6-6 6 6-6 6"/>
+      <path d="M16 162H44m-6-6 6 6-6 6"/>
+      <circle class="surface" cx="16" cy="162" r="5"/>
+    </g>
+    <g transform="translate(144 51)">
+      <rect class="surface" x="-109" y="-36" width="218" height="72" rx="36" stroke="#f998bf" filter="url(#glow)"/>
+      <rect x="-104" y="-31" width="208" height="62" rx="31" fill="url(#ink)"/>
+      <rect x="-99" y="-26" width="198" height="52" rx="26" fill="none" stroke="#ffebf3" stroke-opacity=".2"/>
+      <g transform="translate(11)" stroke="#f998bf" fill="none" stroke-width="2">
+        <path d="M-73-6V6M-53 6V-3Q-53-10-60-10H-64m4-4-4 4 4 4"/>
+        <circle cx="-73" cy="-10" r="4"/><circle cx="-73" cy="10" r="4"/><circle cx="-53" cy="10" r="4"/>
+      </g>
+      <text class="label" x="-24" y="6" color="#fffcfd">Pull request</text>
+    </g>
+    <g transform="translate(76 162)">
+      <g class="icon">
+        <path d="M-12-19H4L14-9V15Q14 19 10 19H-12Q-16 19-16 15V-15Q-16-19-12-19Z"/>
+        <path d="M4-19v7q0 3 3 3h7M-9-6h6M-9 1h10M-9 8h4"/>
+        <circle cx="12" cy="10" r="9"/>
+        <path class="in" d="m8 10 3 3 5-6"/>
+      </g>
+      <text class="label" x="34" y="-11">GitHub App</text>
+      <text x="34" y="10">Validates changed</text>
+      <text x="34" y="28">decision files.</text>
+      <path class="out" d="M0 32v32m-6-6 6 6 6-6"/>
+      <g class="icon result" transform="translate(0 94)">
+        <path d="M-13-15h26q4 0 4 4V6q0 4-4 4H-2l-9 8v-8h-2q-4 0-4-4v-17q0-4 4-4Z"/>
+        <path class="out" d="M-9-6H9M-9 1H2"/>
+      </g>
+      <text class="mono" x="34" y="90">ipso / decisions</text>
+      <text x="34" y="112">Annotates invalid files.</text>
+    </g>
+    <g transform="translate(76 352)">
+      <g class="icon">
+        <path d="M-19 11v-24q0-4 4-4h30q4 0 4 4v24M-22 11h44q-1 6-6 6h-32q-5 0-6-6Z"/>
+        <path class="in" d="m-10-8 5 5-5 5M0 2h9"/>
+      </g>
+      <text class="label" x="34" y="-11">CI runner</text>
+      <text x="34" y="10">Runs engine checks</text>
+      <text x="34" y="28">with ipso-action.</text>
+      <path class="out" d="M0 32v32m-6-6 6 6 6-6"/>
+      <g class="icon result" transform="translate(0 94)">
+        <rect x="-16" y="-17" width="32" height="34" rx="4"/>
+        <path d="M-1-7H9M-1 1H9M-1 9H9"/>
+        <path class="out" d="m-11-7 2 2 4-5m-6 11 2 2 4-5M-10 9h3"/>
+      </g>
+      <text class="label" x="34" y="90">CI job result</text>
+      <text x="34" y="112">Reports engine findings.</text>
+    </g>
+  </g>
+</svg>

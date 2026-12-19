@@ -1,6 +1,10 @@
 # Control-plane architecture
 
-The `ipso-server` control plane stores decisions, enforces tenant boundaries and runs background jobs. The sections below describe each service and the public interfaces it exposes.
+The `ipso-server` control plane stores decisions, enforces tenant boundaries and runs background jobs.
+
+![Clients, API, worker and optional integrations around the shared PostgreSQL database](diagrams/control-plane.svg)
+
+The API serves the web app and reads and writes decisions and audit data in PostgreSQL. The worker reads jobs from the same database and records results such as waiver notices. The optional GitHub App looks up installation bindings there. Engine checks run on the CI runner, which can send a verdict report to the API without uploading source code.
 
 ## Registry and audit (`internal/registry`, `internal/audit`)
 

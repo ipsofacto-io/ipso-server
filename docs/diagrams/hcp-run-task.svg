@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="562" viewBox="0 0 736 562" role="img" aria-labelledby="title desc">
+  <title id="title">One HCP Terraform run task</title>
+  <desc id="desc">The service verifies the signed policy bundle at startup. For each run it fetches the JSON plan, evaluates it in memory and sends the result back to HCP Terraform. A failed mandatory task stops the apply. A failed advisory task only warns.</desc>
+  <style>
+    svg { color: #1d181a; font: 15px 'Instrument Sans', Arial, sans-serif; text-anchor: middle }
+    .surface { fill: #fbf2f3 }
+    text { fill: currentColor }
+    .label { font-size: 17px; font-weight: 700; letter-spacing: -.25px }
+    .phase, .detail { fill: #696164 }
+    .phase { font: bold 14px 'JetBrains Mono', monospace; letter-spacing: .55px }
+    .icon { fill: #ffebf3; stroke: currentColor; stroke-width: 2 }
+    .in, .out, .stop { fill: none; stroke: #c03476; stroke-width: 2 }
+    .out { stroke: #0b764d }
+    .stop { stroke: #a52b1e }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #fbf2f3 }
+      .surface { fill: #171214 }
+      .phase, .detail { fill: #b1a8ac }
+      .icon { fill: #3d222c }
+      .in { stroke: #f998bf }
+      .out { stroke: #8be7c0 }
+      .stop { stroke: #ee8676 }
+    }
+  </style>
+  <defs>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r=".9" fill="#8c8485"/>
+    </pattern>
+    <radialGradient id="fade"><stop stop-color="white" stop-opacity=".5"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="field"><ellipse cx="564" cy="154" rx="202" ry="133" fill="url(#fade)"/></mask>
+    <radialGradient id="ink" cx=".34" cy="0" r="1">
+      <stop stop-color="#51434f"/><stop offset=".6" stop-color="#252026"/><stop offset="1" stop-color="#151114"/>
+    </radialGradient>
+    <filter id="glow" x="-70%" width="240%" y="-70%" height="240%">
+      <feDropShadow dx="0" dy="3" stdDeviation="10" flood-color="#f569a6" flood-opacity=".46"/>
+    </filter>
+    <linearGradient id="rule">
+      <stop stop-color="#8c8485" stop-opacity="0"/><stop offset=".4" stop-color="#8c8485"/>
+      <stop offset=".6" stop-color="#8c8485"/><stop offset="1" stop-color="#8c8485" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect class="surface" width="736" height="562"/>
+  <rect width="736" height="562" fill="url(#dots)" mask="url(#field)"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(156 40)">
+      <g class="icon">
+        <path d="M-19-10 0-20 19-10V10L0 20-19 10Z"/>
+        <path d="M-19-10 0 0 19-10M0 0V20M-10-15 9-5v7"/>
+        <circle cx="14" cy="11" r="10"/>
+        <path class="out" d="m9 11 3 3 6-7"/>
+      </g>
+      <text class="phase" text-anchor="start" x="43" y="-6">AT STARTUP</text>
+      <text text-anchor="start" x="43" y="17">The service verifies the policy bundle’s digest and signature.</text>
+    </g>
+    <path stroke="url(#rule)" d="M0 91H311M425 91H736M0 484H275M461 484H736"/>
+    <text class="phase" x="368" y="96">EACH RUN</text>
+    <g transform="translate(136 148)">
+      <g class="icon">
+        <path d="M-16 12a10 10 0 0 1-1-20 16 16 0 0 1 31 2 9 9 0 0 1 1 18Z"/>
+        <path class="in" d="M-6 3V-7L4-2Z"/>
+      </g>
+      <text class="label" y="55">HCP Terraform</text>
+    </g>
+    <g transform="translate(600 148)">
+      <circle class="surface" r="34" stroke="#f998bf" filter="url(#glow)"/>
+      <circle r="30" fill="url(#ink)"/>
+      <circle r="26" fill="none" stroke="#ffebf3" stroke-opacity=".2"/>
+      <path d="M-10-13q-5 0-5 5v4q0 4-4 4 4 0 4 4v4q0 5 5 5M10-13q5 0 5 5v4q0 4 4 4-4 0-4 4v4q0 5-5 5" fill="none" stroke="#fffcfd" stroke-width="2"/>
+      <path d="m-7 0 5 5 9-11" fill="none" stroke="#f998bf" stroke-width="2.5"/>
+      <text class="label" y="55">Run task service</text>
+    </g>
+    <!-- Lifelines, with request and response arrows in time order. -->
+    <path d="M136 218V462M600 218V462" stroke="#8c8485" stroke-width="1.5"/>
+    <g class="in">
+      <path d="M136 252H600m-6-6 6 6-6 6M600 300H136m6-6-6 6 6 6M136 348H600m-6-6 6 6-6 6"/>
+      <circle class="surface" cx="136" cy="252" r="4"/>
+      <circle class="surface" cx="600" cy="300" r="4"/>
+      <circle class="surface" cx="136" cy="348" r="4"/>
+      <path d="M600 374h22q14 0 14 14v4q0 14-14 14h-22m6-6-6 6 6 6"/>
+      <circle class="surface" cx="600" cy="374" r="4"/>
+    </g>
+    <text x="368" y="241">Signed task request</text>
+    <text x="368" y="289">Request the plan</text>
+    <text x="368" y="337">JSON plan</text>
+    <text x="368" y="386">Evaluate the plan in memory</text>
+    <text class="detail" x="368" y="406">against the verified bundle.</text>
+    <g class="out">
+      <path d="M600 450H136m6-6-6 6 6 6"/>
+      <circle class="surface" cx="600" cy="450" r="4"/>
+    </g>
+    <text x="368" y="439">Callback: passed or failed</text>
+    <text class="phase" x="368" y="489">IF THE TASK FAILS</text>
+    <g transform="translate(92 527)" text-anchor="start">
+      <path class="stop" d="M-15-6-6-15H6L15-6V6L6 15H-6L-15 6ZM-6 0H6"/>
+      <text class="label" x="31" y="-1">Mandatory</text>
+      <text class="detail" x="31" y="21">HCP stops the apply.</text>
+    </g>
+    <g transform="translate(430 527)" text-anchor="start">
+      <path class="in" d="M-16 10-2-14q2-4 4 0l14 24q2 4-3 4h-26q-5 0-3-4ZM0-5V3M0 8v.4"/>
+      <text class="label" x="31" y="-1">Advisory</text>
+      <text class="detail" x="31" y="21">HCP warns and allows the apply.</text>
+    </g>
+  </g>
+</svg>
