@@ -8,6 +8,7 @@
     .label { font-size: 17px; font-weight: 700; letter-spacing: -.25px }
     .phase, .detail { fill: #696164 }
     .phase { font: bold 14px 'JetBrains Mono', monospace; letter-spacing: .55px }
+    .tool { overflow: visible }
     .icon { fill: #ffebf3; stroke: currentColor; stroke-width: 2 }
     .in, .out, .stop { fill: none; stroke: #c03476; stroke-width: 2 }
     .out { stroke: #0b764d }
@@ -55,10 +56,7 @@
     <path stroke="url(#rule)" d="M0 91H311M425 91H736M0 484H275M461 484H736"/>
     <text class="phase" x="368" y="96">EACH RUN</text>
     <g transform="translate(136 148)">
-      <g class="icon">
-        <path d="M-16 12a10 10 0 0 1-1-20 16 16 0 0 1 31 2 9 9 0 0 1 1 18Z"/>
-        <path class="in" d="M-6 3V-7L4-2Z"/>
-      </g>
+      <svg class="tool" stroke="none" x="-18" y="-20" width="36" height="41" viewBox="0 0 256 291" aria-hidden="true"><path fill="#4040b2" d="M176.485 188.994L256 143.127V51.249l-79.515 45.963z"/><path fill="#5c4ee5" d="m88.243 51.249l79.515 45.963v91.782L88.243 143.08M0 91.83l79.515 45.916v-91.83L0 0m88.243 244.994l79.515 45.915v-91.83l-79.515-45.915"/></svg>
       <text class="label" y="55">HCP Terraform</text>
     </g>
     <g transform="translate(600 148)">
