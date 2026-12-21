@@ -266,6 +266,42 @@ jobs:
         if: always()
         run: ${COMPOSE} down --volumes
 
+  # The control-plane sandbox overlay: three Dex users, a seeded registry, and the role split.
+  compose-sandbox:
+    name: ci / compose-sandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE: docker compose --env-file .env.example -f compose.yaml -f deploy/sandbox/compose.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Start the sandbox stack
+        run: ${COMPOSE} up --build --detach
+      - name: Seed the registry
+        run: |
+          set -euo pipefail
+          ${COMPOSE} cp certs:/certs/ca.pem ./ca.pem
+          bash deploy/sandbox/seed-sandbox.sh
+          bash deploy/sandbox/seed-sandbox.sh
+      - name: Smoke test the sandbox
+        run: |
+          set -euo pipefail
+          set -a
+          . ./.env.example
+          set +a
+          IPSO_SMOKE_CA="$PWD/ca.pem" go test -tags sandbox -count=1 -v ./deploy/sandbox
+      - name: Show the logs of the stack
+        if: failure()
+        run: ${COMPOSE} logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: ${COMPOSE} down --volumes
+
   # The telemetry of the stack (ADR-0155): the local stack with the telemetry overlay, asked for what its api and
   # its worker sent, for a trace read back from Tempo, and for the four dashboards. The test sends the telemetry of
   # the webhooks service and the run task service itself, because the stack runs neither. The sample it writes is

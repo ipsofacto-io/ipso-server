@@ -1,0 +1,30 @@
+# Overlay for the control-plane sandbox. Start it with:
+#   docker compose --env-file .env.example -f compose.yaml -f deploy/sandbox/compose.yaml up --build
+# The laptop stack in compose.yaml stays the one ci / compose runs.
+name: ipso-sandbox
+
+services:
+  dex:
+    volumes:
+      - certs:/certs:ro
+      - ./deploy/sandbox/dex.yaml:/etc/dex/dex.yaml:ro
+
+  seed:
+    command:
+      - tenant
+      - create
+      - --tenant=${IPSO_TENANT_ID:?copy .env.example to .env}
+      - --name=sandbox
+      - --person=${IPSO_SEED_PRINCIPAL_ID:?copy .env.example to .env}
+      - --person-name=Sandbox admin
+      - --issuer=https://dex:5556/dex
+      - --subject=${IPSO_SANDBOX_ADMIN_SUBJECT:-Cg1zYW5kYm94LWFkbWluEgVsb2NhbA}
+
+  client:
+    build:
+      context: ./deploy/sandbox
+      dockerfile: client.Dockerfile
+    image: ipso-sandbox-client:local
+    depends_on:
+      - front
+    restart: unless-stopped

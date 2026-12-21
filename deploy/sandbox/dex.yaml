@@ -1,0 +1,51 @@
+# Dex for the control-plane sandbox overlay. Three static users, one per role a person tries.
+# The laptop stack keeps its mock connector in deploy/compose/dex.yaml.
+issuer: https://dex:5556/dex
+
+storage:
+  type: memory
+
+web:
+  https: 0.0.0.0:5556
+  tlsCert: /certs/dex.crt
+  tlsKey: /certs/dex.key
+
+telemetry:
+  http: 0.0.0.0:5558
+
+oauth2:
+  passwordConnector: local
+  skipApprovalScreen: true
+
+enablePasswordDB: true
+
+staticPasswords:
+  - email: admin@sandbox.local
+    hash: "$2y$10$GHrusQBe7xaYYSDP1rYlc.sb9VxOvlXZ1NAtQshoIxOtmqYvdeHSu"
+    username: admin
+    userID: sandbox-admin
+  - email: owner@sandbox.local
+    hash: "$2y$10$LXW1vMrir7jRyLpBD4sK5O8cHoUWEckh.re3cKkByovEGfqNgiq5S"
+    username: owner
+    userID: sandbox-owner
+  - email: auditor@sandbox.local
+    hash: "$2y$10$OkPUrNSVLO9JGy9SJcPO0.6oR1I/AN9Br/7JhE7VDl7UVpZ8fxYku"
+    username: auditor
+    userID: sandbox-auditor
+
+staticClients:
+  - id: ipso-api
+    name: ipso API
+    secretEnv: IPSO_API_CLIENT_SECRET
+    redirectURIs:
+      - http://localhost:8000/callback
+  - id: ipso-login
+    name: ipso sign-in
+    secretEnv: IPSO_LOGIN_DEX_SECRET
+    redirectURIs:
+      - http://localhost:8080/auth/callback/dex
+  - id: other-app
+    name: Another application
+    secretEnv: IPSO_OTHER_CLIENT_SECRET
+    redirectURIs:
+      - http://localhost:8000/callback
