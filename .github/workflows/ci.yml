@@ -281,7 +281,10 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Start the sandbox stack
-        run: ${COMPOSE} up --build --detach
+        run: |
+          set -euo pipefail
+          go run ./deploy/sandbox/renderdex
+          ${COMPOSE} up --build --detach
       - name: Seed the registry
         run: |
           set -euo pipefail

@@ -1,4 +1,5 @@
 # Overlay for the control-plane sandbox. Start it with:
+#   go run ./deploy/sandbox/renderdex
 #   docker compose --env-file .env.example -f compose.yaml -f deploy/sandbox/compose.yaml up --build
 # The laptop stack in compose.yaml stays the one ci / compose runs.
 name: ipso-sandbox
@@ -7,7 +8,7 @@ services:
   dex:
     volumes:
       - certs:/certs:ro
-      - ./deploy/sandbox/dex.yaml:/etc/dex/dex.yaml:ro
+      - ./deploy/sandbox/dex.runtime.yaml:/etc/dex/dex.yaml:ro
 
   seed:
     command:

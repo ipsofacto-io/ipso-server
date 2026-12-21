@@ -14,10 +14,11 @@ You need Docker with Compose v2, Python 3 and OpenSSL. Copy `.env.example` to `.
 
 ## Solution
 
-The overlay in `deploy/sandbox` starts the same services as the laptop stack, replaces the Dex users with three static accounts, and leaves a client container with `ipso` 0.7.0. It does not change `compose.yaml`.
+The overlay in `deploy/sandbox` starts the same services as the laptop stack, replaces the Dex users with three static accounts, and leaves a client container with `ipso` 0.7.0. `go run ./deploy/sandbox/renderdex` writes the password hash into a local file before Dex starts. It does not change `compose.yaml`.
 
 ```sh
 cp .env.example .env
+go run ./deploy/sandbox/renderdex
 docker compose --env-file .env -f compose.yaml -f deploy/sandbox/compose.yaml up --build --detach
 docker compose -f compose.yaml -f deploy/sandbox/compose.yaml cp certs:/certs/ca.pem ./ca.pem
 bash deploy/sandbox/seed-sandbox.sh

@@ -20,17 +20,17 @@ oauth2:
 enablePasswordDB: true
 
 staticPasswords:
-  # bcrypt of the published password sandbox-dev-only. It is a local fixture, not a stored secret.
+  # renderdex replaces sandbox-password-hash before Dex starts. The published password is sandbox-dev-only.
   - email: admin@sandbox.local
-    hash: "$2y$10$GHrusQBe7xaYYSDP1rYlc.sb9VxOvlXZ1NAtQshoIxOtmqYvdeHSu" # nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash
+    hash: "sandbox-password-hash"
     username: admin
     userID: sandbox-admin
   - email: owner@sandbox.local
-    hash: "$2y$10$LXW1vMrir7jRyLpBD4sK5O8cHoUWEckh.re3cKkByovEGfqNgiq5S" # nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash
+    hash: "sandbox-password-hash"
     username: owner
     userID: sandbox-owner
   - email: auditor@sandbox.local
-    hash: "$2y$10$OkPUrNSVLO9JGy9SJcPO0.6oR1I/AN9Br/7JhE7VDl7UVpZ8fxYku" # nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash
+    hash: "sandbox-password-hash"
     username: auditor
     userID: sandbox-auditor
 
