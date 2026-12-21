@@ -71,29 +71,18 @@ class DexHTTPS(urllib.request.HTTPSHandler):
 
     def _connection(self, host, **kwargs):  # type: ignore[no-untyped-def]
         import http.client
+        import socket
 
         hostname = host.split(":")[0]
         port = int(host.split(":")[1]) if ":" in host else 443
-        if hostname == "dex":
-            conn = http.client.HTTPSConnection("127.0.0.1", port, context=self._ctx, timeout=15)
-            conn._http_vsn_str = "HTTP/1.1"
-            original = conn.connect
-
-            def connect() -> None:
-                original()
-                sock = conn.sock
-                conn.sock = self._ctx.wrap_socket(sock, server_hostname="dex")
-
-            # HTTPSConnection already wraps with the URL host. Dial loopback and check the name dex.
-            def connect_loopback() -> None:
-                import socket
-
-                sock = socket.create_connection(("127.0.0.1", port), 15)
-                conn.sock = self._ctx.wrap_socket(sock, server_hostname="dex")
-
-            conn.connect = connect_loopback  # type: ignore[method-assign]
-            return conn
-        return http.client.HTTPSConnection(host, context=self._ctx, timeout=15)
+        # Dial loopback when the URL host is the Compose name, and present that name to the certificate.
+        target = ("127.0.0.1", port) if hostname == "dex" else (hostname, port)
+        server_name = "dex" if hostname == "dex" else hostname
+        sock = socket.create_connection(target, 15)
+        sock = self._ctx.wrap_socket(sock, server_hostname=server_name)
+        conn = http.client.HTTPConnection(hostname, port, timeout=15)
+        conn.sock = sock
+        return conn
 
 
 def request(
@@ -110,12 +99,11 @@ def request(
     for key, value in (headers or {}).items():
         req.add_header(key, value)
     try:
-        if opener is not None:
-            resp = opener.open(req, timeout=20)
-        elif ctx is not None:
-            resp = urllib.request.urlopen(req, context=ctx, timeout=20)
-        else:
-            resp = urllib.request.urlopen(req, timeout=20)
+        active = opener
+        if active is None:
+            handlers = [DexHTTPS(ctx)] if ctx is not None else []
+            active = urllib.request.build_opener(*handlers)
+        resp = active.open(req, timeout=20)
         with resp:
             return resp.status, {k.lower(): v for k, v in resp.headers.items()}, resp.read()
     except urllib.error.HTTPError as err:
