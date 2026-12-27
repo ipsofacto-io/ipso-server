@@ -16,6 +16,7 @@ docker compose up --build
 ```
 
 - See [docs/local-stack.md](docs/local-stack.md) for obtaining a token, calling the API, and signing in via browser (`ci / compose` smoke-tests this stack on every change).
+- See [docs/sandbox.md](docs/sandbox.md) for the seeded multi-role overlay (`ci / compose-sandbox`).
 - For production deployments, use the supported Helm chart or Compose bundle in [docs/install.md](docs/install.md).
 
 ## Commands and runtime roles

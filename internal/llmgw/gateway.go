@@ -21,7 +21,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ipsofacto-io/ipso-server/internal/redact"
+	"github.com/ipsofacto-io/ipso/pkg/llmcheck"
 )
 
 const (
@@ -120,7 +120,12 @@ func (g *Gateway) Complete(ctx context.Context, req Request) (Completion, error)
 	if !ok {
 		p = g.defaults
 	}
-	system, user := g.scrub(req.System), g.scrub(req.User)
+	// Checked before redaction too, which is slow on a long text, and after it, because a marker can be longer than
+	// the secret it replaces.
+	system, user := req.System, req.User
+	if len(system)+len(user) <= maxPromptBytes {
+		system, user = g.scrub(system), g.scrub(user)
+	}
 	if len(system)+len(user) > maxPromptBytes {
 		return Completion{}, errors.New("llm: the prompt is larger than 256 KiB")
 	}
@@ -173,11 +178,15 @@ func (g *Gateway) Complete(ctx context.Context, req Request) (Completion, error)
 	return Completion{}, ErrUnavailable
 }
 
-// scrub removes the built-in secrets and the operator's patterns.
+// redactedByOperator replaces what a pattern of the operator matches.
+const redactedByOperator = "[REDACTED]"
+
+// scrub removes the built-in secrets and the operator's patterns. EvaluateCheck looks up the quotes of an answer
+// in the text it redacted itself, so both use llmcheck.Redact, which changes nothing on a second pass.
 func (g *Gateway) scrub(text string) string {
-	text = redact.Text(text)
+	text = llmcheck.Redact(text)
 	for _, pattern := range g.redact {
-		text = pattern.ReplaceAllString(text, redact.Marker)
+		text = pattern.ReplaceAllString(text, redactedByOperator)
 	}
 	return text
 }

@@ -1,0 +1,52 @@
+# Dex for the control-plane sandbox overlay. Three static users, one per role a person tries.
+# The laptop stack keeps its mock connector in deploy/compose/dex.yaml.
+issuer: https://dex:5556/dex
+
+storage:
+  type: memory
+
+web:
+  https: 0.0.0.0:5556
+  tlsCert: /certs/dex.crt
+  tlsKey: /certs/dex.key
+
+telemetry:
+  http: 0.0.0.0:5558
+
+oauth2:
+  passwordConnector: local
+  skipApprovalScreen: true
+
+enablePasswordDB: true
+
+staticPasswords:
+  # renderdex replaces sandbox-password-hash before Dex starts. The published password is sandbox-dev-only.
+  - email: admin@sandbox.local
+    hash: "sandbox-password-hash"
+    username: admin
+    userID: sandbox-admin
+  - email: owner@sandbox.local
+    hash: "sandbox-password-hash"
+    username: owner
+    userID: sandbox-owner
+  - email: auditor@sandbox.local
+    hash: "sandbox-password-hash"
+    username: auditor
+    userID: sandbox-auditor
+
+staticClients:
+  - id: ipso-api
+    name: ipso API
+    secretEnv: IPSO_API_CLIENT_SECRET
+    redirectURIs:
+      - http://localhost:8000/callback
+  - id: ipso-login
+    name: ipso sign-in
+    secretEnv: IPSO_LOGIN_DEX_SECRET
+    redirectURIs:
+      - http://localhost:8080/auth/callback/dex
+  - id: other-app
+    name: Another application
+    secretEnv: IPSO_OTHER_CLIENT_SECRET
+    redirectURIs:
+      - http://localhost:8000/callback

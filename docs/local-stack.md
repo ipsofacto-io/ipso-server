@@ -113,4 +113,4 @@ The values are test-only. This stack is not the supported install. Remote MCP on
 
 ## Next
 
-What starts, how to call the API, and how to sign in are under those headings.
+What starts, how to call the API, and how to sign in are under those headings. The seeded multi-role overlay is in [sandbox.md](sandbox.md).
