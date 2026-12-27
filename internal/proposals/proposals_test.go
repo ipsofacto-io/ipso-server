@@ -247,7 +247,7 @@ func TestRedactionHappensBeforeEgress(t *testing.T) {
 		"password=" + "hunter2hunter2",
 		"api_key: " + "abcd1234",
 		"postgres://admin:" + "s3cr3tpw@db.example/ipso",
-		"-----BEGIN RSA " + "PRIVATE KEY-----\nMIIabc\n-----END RSA " + "PRIVATE KEY-----",
+		"-----BEGIN RSA " + "PRIVATE KEY-----\n" + strings.Repeat("fake", 16) + "\n-----END RSA " + "PRIVATE KEY-----",
 		"DB_PASSWORD=" + "fake-value",
 		"password := \"" + "fake-value\"",
 		"person@example.com",
@@ -263,7 +263,7 @@ func TestRedactionHappensBeforeEgress(t *testing.T) {
 		t.Fatalf("calls %d", llm.calls)
 	}
 	// The values too, because the message is JSON and holds some of these secrets escaped.
-	for _, secret := range append(secrets, "hunter2hunter2", "abcd1234", "s3cr3tpw", "MIIabc", "fake-value") {
+	for _, secret := range append(secrets, "hunter2hunter2", "abcd1234", "s3cr3tpw", strings.Repeat("fake", 16), "fake-value") {
 		if strings.Contains(llm.user, secret) {
 			t.Errorf("%q reached the LLM", secret)
 		}

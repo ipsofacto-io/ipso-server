@@ -261,7 +261,7 @@ func TestRedactionHappensBeforeAnyProviderCall(t *testing.T) {
 		"password=" + fake,
 		"postgres://app:" + fake + "@db.example/ipso",
 		"jane.doe@example.com",
-		"-----BEGIN RSA " + "PRIVATE KEY-----\n" + fake + "\n-----END RSA " + "PRIVATE KEY-----",
+		"-----BEGIN RSA " + "PRIVATE KEY-----\n" + strings.Repeat("fake", 16) + "\n-----END RSA " + "PRIVATE KEY-----",
 		"ACME-123456",
 	}
 	_, err := g.Complete(t.Context(), Request{Tenant: tenantA, System: "keep ACME-123456", User: "keep this " + strings.Join(secrets, " and ") + " keep that"})
@@ -299,7 +299,14 @@ func TestPromptsHoldNoValueOfASecret(t *testing.T) {
 		{"session token of the CLI", "ipsocli_" + fake, "[REDACTED_SECRET]"},
 		{"short bearer token", "Authorization: Bearer fake", "Authorization: Bearer [REDACTED_SECRET]"},
 		{"URL without a user name", "redis://:fake@cache:6379", "redis://[REDACTED_CREDENTIALS]@cache:6379"},
-		{"encrypted private key cut off", "-----BEGIN RSA PRIVATE " + "KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00FAKE\n\n" + fake + "\n" + fake, "[REDACTED_PRIVATE_KEY]"},
+		{"encrypted private key cut off", "-----BEGIN RSA PRIVATE " + "KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00FAKE\n\n" + strings.Repeat("fake", 16) + "\n" + strings.Repeat("fake", 16), "[REDACTED_PRIVATE_KEY]"},
+		{"private key around code", "# -----BEGIN PRIVATE " + "KEY-----\nrun(admin)\n" + strings.Repeat("fake", 16) + "\n# -----END PRIVATE " + "KEY-----", "# -----BEGIN PRIVATE " + "KEY-----\nrun(admin)\n[REDACTED_PRIVATE_KEY]\n# -----END PRIVATE " + "KEY-----"},
+		{"option of a command", "app --db-password fake --port 5432", "app --db-password [REDACTED_SECRET] --port 5432"},
+		{"variable of a Dockerfile", "ENV DB_PASSWORD fake", "ENV DB_PASSWORD [REDACTED_SECRET]"},
+		{"XML", "<password>fake</password>", "<password>[REDACTED_SECRET]</password>"},
+		{"cookie", "Cookie: session=fake; Path=/", "Cookie: session=[REDACTED_SECRET]; Path=/"},
+		{"doubled quotes", `""password"":""fake""`, `""password"":""[REDACTED_SECRET]""`},
+		{"value in braces", "ENV password={fake2026}", "ENV password=[REDACTED_SECRET]}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := asRead(t, tc.text); got != tc.want {
