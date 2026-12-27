@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.4.0
 	github.com/go-logr/logr v1.4.4
 	github.com/google/uuid v1.6.0
-	github.com/ipsofacto-io/ipso v0.8.0
+	github.com/ipsofacto-io/ipso v0.8.1
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/lestrrat-go/jwx/v3 v3.5.1
 	github.com/open-policy-agent/opa v1.23.2
