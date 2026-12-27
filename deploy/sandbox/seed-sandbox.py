@@ -98,16 +98,22 @@ def request(
     req = urllib.request.Request(url, data=body, method=method)
     for key, value in (headers or {}).items():
         req.add_header(key, value)
-    try:
-        active = opener
-        if active is None:
-            handlers = [DexHTTPS(ctx)] if ctx is not None else []
-            active = urllib.request.build_opener(*handlers)
-        resp = active.open(req, timeout=20)
-        with resp:
-            return resp.status, {k.lower(): v for k, v in resp.headers.items()}, resp.read()
-    except urllib.error.HTTPError as err:
-        return err.code, {k.lower(): v for k, v in err.headers.items()}, err.read()
+    active = opener
+    if active is None:
+        handlers = [DexHTTPS(ctx)] if ctx is not None else []
+        active = urllib.request.build_opener(*handlers)
+    attempts = 8
+    while True:
+        attempts -= 1
+        try:
+            with active.open(req, timeout=20) as resp:
+                return resp.status, {k.lower(): v for k, v in resp.headers.items()}, resp.read()
+        except urllib.error.HTTPError as err:
+            answer = {k.lower(): v for k, v in err.headers.items()}
+            # The API refuses requests over a tenant's rate before it runs them, so asking again is safe.
+            if err.code != 429 or attempts == 0:
+                return err.code, answer, err.read()
+            time.sleep(float(answer.get("retry-after", "1")))
 
 
 def wait_health() -> None:
@@ -330,7 +336,7 @@ def pending_by_title(bearer: str, title: str) -> dict | None:
     return None
 
 
-def ensure_approved(owner: str, scope_id: str) -> dict:
+def ensure_approved(owner: str) -> dict:
     slug = "keep-sandbox-buckets-private"
     found = decision_by_slug(owner, slug)
     if found:
@@ -352,7 +358,6 @@ def ensure_approved(owner: str, scope_id: str) -> dict:
     found = decision_by_slug(owner, created.get("slug") or slug)
     if not found:
         die("approved decision is missing")
-    _ = scope_id
     return found
 
 
@@ -444,7 +449,7 @@ def ensure_verdict(admin: str, decision: dict) -> None:
             "check": "plan",
             "report": {
                 "report_version": 1,
-                "ipso_version": "0.7.0",
+                "ipso_version": "0.8.1",
                 "evaluated_at": now,
                 "env": PIN_ENV,
                 "live": True,
@@ -505,7 +510,7 @@ def main() -> None:
     if not bound(auditor):
         die("auditor is unbound")
     scope_id = ensure_scope(admin)
-    decision = ensure_approved(owner, scope_id)
+    decision = ensure_approved(owner)
     ensure_pending(owner)
     ensure_waiver(owner, decision["id"], scope_id)
     ensure_verdict(admin, decision)

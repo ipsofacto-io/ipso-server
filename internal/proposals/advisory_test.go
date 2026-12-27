@@ -91,6 +91,9 @@ func TestNeverSentNamesSecretAndOwnerFiles(t *testing.T) {
 		"codeowners.md":                 false,
 		"keys/jane.doe@example.com.gpg": true,
 		"config/token=abc123.txt":       true,
+		"config/db_password=abc123.txt": true,
+		"docs/password-reset-link.md":   false,
+		"internal/token/bucket.go":      false,
 	} {
 		if got := NeverSent(file); got != want {
 			t.Errorf("NeverSent(%q) = %v, want %v", file, got, want)
@@ -128,17 +131,22 @@ func advisoryRequest(t *testing.T) AdvisoryRequest {
 func TestPrepareAdvisoryRedactsAndBoundsTheRequest(t *testing.T) {
 	req := advisoryRequest(t)
 	req.Hunks[0].Text += "\n+token := \"" + "ghp_" + "abcdefghijklmnopqrstuvwxyz0123\" // ask jane.doe@example.com <b>"
+	req.Hunks[0].Text += "\n+DB_PASSWORD=fake-value\n+password := os.Getenv(`DB_PASSWORD`)"
 	prepared, err := PrepareAdvisory(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload := string(prepared.payload)
-	if strings.Contains(payload, "ghp_"+"abcdef") || strings.Contains(payload, "jane.doe@example.com") {
+	if strings.Contains(payload, "ghp_"+"abcdef") || strings.Contains(payload, "jane.doe@example.com") || strings.Contains(payload, "fake-value") {
 		t.Fatalf("a secret or an address was sent: %s", payload)
 	}
-	// Code keeps its characters: no HTML escaping and no mention mask on the diff.
+	// Code keeps its characters: no HTML escaping and no mention mask on the diff. The name of a secret stays,
+	// and so does a line that only refers to one.
 	if !strings.Contains(payload, "<b>") || strings.Contains(payload, "\\u003c") {
 		t.Fatalf("the diff was escaped: %s", payload)
+	}
+	if !strings.Contains(payload, `+DB_PASSWORD=[REDACTED_SECRET]\n+password := os.Getenv(`+"`DB_PASSWORD`)") {
+		t.Fatalf("the diff does not say what the change does: %s", payload)
 	}
 	again, err := PrepareAdvisory(req)
 	if err != nil || again.Input != prepared.Input {

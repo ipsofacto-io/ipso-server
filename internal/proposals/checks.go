@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ipsofacto-io/ipso/pkg/llmcheck"
 	"github.com/ipsofacto-io/ipso/pkg/rulecheck"
 )
 
@@ -227,9 +228,15 @@ func checkUser(req CheckRequest) string {
 // shown is the fixture as the model reads it, with each field cut to maxShownRunes.
 func (f Fixture) shown() string {
 	return jsonText(Fixture{
-		Tool: truncate(f.Tool, maxShownRunes), Path: truncate(f.Path, maxShownRunes), Content: truncate(f.Content, maxShownRunes),
-		Added: truncate(f.Added, maxShownRunes), Command: truncate(f.Command, maxShownRunes), Deny: f.Deny,
+		Tool: excerpt(f.Tool, maxShownRunes), Path: excerpt(f.Path, maxShownRunes), Content: excerpt(f.Content, maxShownRunes),
+		Added: excerpt(f.Added, maxShownRunes), Command: excerpt(f.Command, maxShownRunes), Deny: f.Deny,
 	})
+}
+
+// excerpt is the start of a field of an edit without its secrets. They are replaced before the text is cut or
+// encoded as JSON, because both can hide the shape of a secret.
+func excerpt(text string, limit int) string {
+	return truncate(llmcheck.Redact(text), limit)
 }
 
 // repairPrompt names what failed without the failed answer: a small model shown its answer tends to
@@ -386,7 +393,11 @@ func explain(spec RuleSpec, probe *rulecheck.Rule, number int, f Fixture, fixtur
 		for c, cond := range rule.When {
 			if !holds[place(r, c)] {
 				text := f.field(cond.Field)
-				unmet = append(unmet, jsonText(cond)+patternHint(cond)+" (the "+cond.Field+" is "+jsonText(truncate(text, maxQuotedRunes))+opHint(cond, text)+")")
+				hint := opHint(cond, text)
+				if hint != opHint(cond, llmcheck.Redact(text)) {
+					hint = "" // It is about a secret, which the model cannot read.
+				}
+				unmet = append(unmet, jsonText(cond)+patternHint(cond)+" (the "+cond.Field+" is "+jsonText(excerpt(text, maxQuotedRunes))+hint+")")
 			}
 		}
 		switch {

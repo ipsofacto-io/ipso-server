@@ -95,6 +95,11 @@
     "text": "{\"candidates\":[{\"source\":0,\"title\":\"Decision on Technology Stack\",\"statement\":\"The team has decided to use Vault as the technology for the project.\",\"rationale\":\"The comment mentions 'We decided on Vault' followed by a reversed sentence that confirms the decision.\",\"confidence\":0.95}]}"
   },
   {
+    "prompt_sha256": "0f6de443e5daa9dc9e209e2483e16b7eff21780121e0d894570709246e07e7f8",
+    "model": "qwen3-4b-q4_k_m",
+    "text": "{\"reason\":\"The change replaces a hardcoded secret with reading it from an environment variable, which complies with the decision to read credentials at runtime.\",\"assessment\":\"complies\",\"hunks\":[1]}"
+  },
+  {
     "prompt_sha256": "103e944e0d13967df9cacc306efffe79b3830d8b3e4e4a46e25c1c80d57bf1d4",
     "model": "qwen3-4b-q4_k_m",
     "text": "{\"quote\":\"The v1 endpoints were shut down on 1 June.\",\"answer\":\"does_not_hold\"}"
@@ -853,11 +858,6 @@
     "prompt_sha256": "a6a43c24d5f2824f929c690584bb620d87a2b38bd76a28fa854401c4b34d0382",
     "model": "qwen3-4b-q4_k_m",
     "text": "{\"difference\":\"The edits to deny pipe curl output into sh or bash.\",\"candidates\":[{\"rules\":[{\"when\":[{\"field\":\"command\",\"op\":\"regex\",\"value\":\"curl\\\\s+-fsSL\\\\s+[^|]+\\\\s+\\\\|\\\\s+sh\"}],\"message\":\"A shell command never pipes curl output into sh or bash.\"}]}]}"
-  },
-  {
-    "prompt_sha256": "a7194b0ff81b05564e322d743dda1317175c168723b7f891715aa179ad8a6bb3",
-    "model": "qwen3-4b-q4_k_m",
-    "text": "{\"reason\":\"The change adds code that reads an environment variable for the SYNC_API_TOKEN, which complies with the decision to read credentials at runtime.\",\"assessment\":\"complies\",\"hunks\":[1]}"
   },
   {
     "prompt_sha256": "a71a2882c1ee98896246885856be511b11c6a72cb8dda2a6c00d802c9700132d",

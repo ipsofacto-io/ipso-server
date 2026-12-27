@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +108,58 @@ func TestDraftCheckRepairsOnceWithWhatFailed(t *testing.T) {
 	if !strings.Contains(repair, "candidate 1: edit 1 must be denied") || !strings.Contains(repair, "candidate 1: edit 2 must be allowed") ||
 		!strings.Contains(repair, `{"field":"path","op":"suffix","value":".go"}`) || strings.Contains(repair, wrong) {
 		t.Fatalf("repair prompt %q", repair)
+	}
+}
+
+// The model reads each edit with its secrets replaced, in the request and in the repair that quotes an edit.
+// The rule still runs on the edit as a person wrote it: the second answer matches the value itself.
+func TestDraftCheckShowsNoSecretOfAnEdit(t *testing.T) {
+	fixtures := []Fixture{
+		{Tool: "write", Path: "app.json", Content: `{"password": "fake"}`, Added: `"password": "fake"`, Deny: true},
+		{Tool: "write", Path: "app.json", Content: `{"password": "${DB_PASSWORD}"}`, Added: `"password": "${DB_PASSWORD}"`},
+		// A token that the cut at maxShownRunes would leave too short to be recognized.
+		{Tool: "bash", Command: strings.Repeat("x", maxShownRunes-8) + " " + "ghp_" + strings.Repeat("fake", 6)},
+	}
+	wrong := `{"rules":[{"when":[{"field":"content","op":"contains","value":"secret"}],"message":"m"}]}`
+	right := `{"rules":[{"when":[{"field":"content","op":"regex","value":"\"password\": \"[a-z]+\""}],"message":"Do not commit a password."}]}`
+	llm := &scriptedLLM{answers: []string{answer(wrong), answer(right)}}
+	check, stats, err := DraftCheck(t.Context(), llm.complete, checkRequest(fixtures))
+	if err != nil || stats.Calls != 2 {
+		t.Fatalf("stats %+v err %v", stats, err)
+	}
+	if !slices.Equal(check.Fixtures, fixtures) {
+		t.Fatalf("the check keeps %+v", check.Fixtures)
+	}
+	for i, user := range llm.users {
+		if strings.Contains(user, "fake") || strings.Contains(user, "ghp_") {
+			t.Errorf("prompt %d holds a secret: %q", i+1, user)
+		}
+		if !strings.Contains(user, `"content":"{\"password\": \"[REDACTED_SECRET]\"}"`) || !strings.Contains(user, `"content":"{\"password\": \"${DB_PASSWORD}\"}"`) {
+			t.Errorf("prompt %d does not show what each edit writes: %q", i+1, user)
+		}
+	}
+	if !strings.Contains(llm.users[1], `(the content is "{\"password\": \"[REDACTED_SECRET]\"}")`) {
+		t.Errorf("the repair does not quote the edit: %q", llm.users[1])
+	}
+}
+
+// TestDraftCheckGivesNoHintAboutASecret shows that a repair names another op only for text that the model can read. A
+// hint about the hidden part would tell the model whether it guessed the start of a secret.
+func TestDraftCheckGivesNoHintAboutASecret(t *testing.T) {
+	fixtures := []Fixture{
+		{Tool: "write", Path: "app.env", Content: "DB_PASSWORD=fakefake", Added: "DB_PASSWORD=fakefake", Deny: true},
+		{Tool: "write", Path: "app.env", Content: "PORT=8080", Added: "PORT=8080"},
+	}
+	right := answer(`{"rules":[{"when":[{"field":"content","op":"contains","value":"DB_PASSWORD="}],"message":"Do not commit a password."}]}`)
+	for value, hint := range map[string]bool{"DB_PASSWORD=": true, "DB_PASSWORD=fa": false, "ke": false, "[REDACTED_SECRET]": false} {
+		wrong := answer(`{"rules":[{"when":[{"field":"content","op":"equals","value":` + jsonText(value) + `}],"message":"m"}]}`)
+		llm := &scriptedLLM{answers: []string{wrong, right}}
+		if _, stats, err := DraftCheck(t.Context(), llm.complete, checkRequest(fixtures)); err != nil || stats.Calls != 2 {
+			t.Fatalf("%s: stats %+v err %v", value, stats, err)
+		}
+		if got := strings.Contains(llm.users[1], "the value: write"); got != hint {
+			t.Errorf("%s: a hint is %v, want %v: %q", value, got, hint, llm.users[1])
+		}
 	}
 }
 
