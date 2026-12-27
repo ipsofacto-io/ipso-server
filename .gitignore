@@ -7,6 +7,7 @@
 .env.*
 !.env.example
 *.pem
+deploy/sandbox/dex.runtime.yaml
 
 # Go
 *.exe
