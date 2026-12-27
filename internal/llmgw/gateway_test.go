@@ -26,6 +26,17 @@ type sent struct {
 	timeout time.Duration
 }
 
+// user is the user message the model read.
+func (s sent) user() string {
+	messages, _ := s.body["messages"].([]any)
+	if len(messages) == 0 {
+		return ""
+	}
+	last, _ := messages[len(messages)-1].(map[string]any)
+	text, _ := last["content"].(string)
+	return text
+}
+
 // provider answers every request with the next response in line, and records what it was sent.
 // It stands in for the network, so the URL it records is the one the gateway chose.
 type provider struct {
@@ -236,20 +247,112 @@ func TestRedactionHappensBeforeAnyProviderCall(t *testing.T) {
 	cfg := only("mistral")
 	cfg.Redact = []string{`\bACME-[0-9]{6}\b`}
 	g, _ := newGateway(t, cfg, p)
-	// Split, so that a secret scanner does not read these fakes as credentials.
-	secrets := []string{"AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "abcdefghijklmnopqrstuvwxyz0123", "jane.doe@example.com", "ACME-123456", "password=" + "hunter22"}
-	_, err := g.Complete(t.Context(), Request{Tenant: tenantA, System: "keep " + secrets[3], User: "text " + strings.Join(secrets, " ")})
+	// Repeated words, so that a secret scanner does not read these fakes as credentials.
+	fake := strings.Repeat("fake", 6)
+	secrets := []string{
+		"AKIA" + strings.Repeat("FAKE", 4),
+		"ghp_" + fake,
+		"github_pat_" + fake,
+		"xoxb-" + fake,
+		"sk-" + fake,
+		"eyJ" + fake + "." + fake + "." + fake,
+		"Bearer " + fake,
+		"api_key=" + fake,
+		"password=" + fake,
+		"postgres://app:" + fake + "@db.example/ipso",
+		"jane.doe@example.com",
+		"-----BEGIN RSA " + "PRIVATE KEY-----\n" + fake + "\n-----END RSA " + "PRIVATE KEY-----",
+		"ACME-123456",
+	}
+	_, err := g.Complete(t.Context(), Request{Tenant: tenantA, System: "keep ACME-123456", User: "keep this " + strings.Join(secrets, " and ") + " keep that"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	encoded, _ := json.Marshal(p.requests[0].body)
-	for _, secret := range secrets {
+	for _, secret := range append(secrets, "fake", "FAKE") {
 		if strings.Contains(string(encoded), secret) {
 			t.Errorf("%q reached the provider", secret)
 		}
 	}
-	if !strings.Contains(string(encoded), "[REDACTED]") {
-		t.Errorf("body = %s, want redaction markers", encoded)
+	if user := p.requests[0].user(); !strings.HasPrefix(user, "keep this ") || !strings.HasSuffix(user, " and [REDACTED] keep that") {
+		t.Errorf("user = %q, want the text around the secrets and the marker of the operator's pattern", user)
+	}
+}
+
+// The model reads the name of a secret and never its value, so it can still say what is wrong with a line.
+func TestPromptsHoldNoValueOfASecret(t *testing.T) {
+	// Repeated words, so that a secret scanner does not read these fakes as credentials.
+	fake := strings.Repeat("fake", 6)
+	for _, tc := range []struct{ name, text, want string }{
+		{"name with a prefix", "DB_PASSWORD=fake", "DB_PASSWORD=[REDACTED_SECRET]"},
+		{"AWS secret key", "aws_secret_access_key = " + fake, "aws_secret_access_key = [REDACTED_SECRET]"},
+		{"client secret", "client_secret=fake", "client_secret=[REDACTED_SECRET]"},
+		{"storage account key", "AccountName=app;AccountKey=" + fake + "==", "AccountName=app;AccountKey=[REDACTED_SECRET]"},
+		{"name in quotes", `{"password": "fake"}`, `{"password": "[REDACTED_SECRET]"}`},
+		{"name in quotes on the next line", "secret:\n  \"password\": \"fake\"", "secret:\n  \"password\": \"[REDACTED_SECRET]\""},
+		{"assignment in Go", `password := "fake"`, `password := "[REDACTED_SECRET]"`},
+		{"text in three quotes", `password = """fake"""`, `password = """[REDACTED_SECRET]"""`},
+		{"value with a quote inside", "DB_PASSWORD=fa'ke", "DB_PASSWORD=[REDACTED_SECRET]"},
+		{"value that starts with an exclamation mark", "password: !fakefake", "password: [REDACTED_SECRET]"},
+		{"Kubernetes variable", "- name: DB_PASSWORD\n  value: fake", "- name: DB_PASSWORD\n  value: [REDACTED_SECRET]"},
+		{"GitLab token", "glpat-" + fake, "[REDACTED_SECRET]"},
+		{"session token of the CLI", "ipsocli_" + fake, "[REDACTED_SECRET]"},
+		{"short bearer token", "Authorization: Bearer fake", "Authorization: Bearer [REDACTED_SECRET]"},
+		{"URL without a user name", "redis://:fake@cache:6379", "redis://[REDACTED_CREDENTIALS]@cache:6379"},
+		{"encrypted private key cut off", "-----BEGIN RSA PRIVATE " + "KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00FAKE\n\n" + fake + "\n" + fake, "[REDACTED_PRIVATE_KEY]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := asRead(t, tc.text); got != tc.want {
+				t.Fatalf("the model read %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPromptsKeepOrdinaryText(t *testing.T) {
+	for _, text := range []string{
+		"Send the password reset link by email.",
+		"Each client has its own token bucket.",
+		"DB_PASSWORD=${DB_PASSWORD}",
+		"password: ${DB_PASSWORD}",
+		"password: !Ref DatabasePassword",
+		`token := os.Getenv("API_TOKEN")`,
+		"token: string",
+		"secret: vault:db/creds",
+		"We decided to use PostgreSQL 18 for the registry, see section 2.3.",
+	} {
+		if got := asRead(t, text); got != text {
+			t.Errorf("the model read %q, want %q", got, text)
+		}
+	}
+}
+
+// asRead sends text to a model and returns it as the model read it.
+func asRead(t *testing.T, text string) string {
+	t.Helper()
+	p := &provider{responses: []*http.Response{reply(200, chatOK)}}
+	g, _ := newGateway(t, only("mistral"), p)
+	if _, err := g.Complete(t.Context(), Request{Tenant: tenantA, System: "s", User: text}); err != nil {
+		t.Fatal(err)
+	}
+	return p.requests[0].user()
+}
+
+// A marker can be longer or shorter than what it replaces. Neither lets a prompt past the limit, and a prompt
+// that is too long to begin with costs no redaction.
+func TestAPromptOverTheLimitIsRefused(t *testing.T) {
+	for name, text := range map[string]string{
+		"before redaction": "-----BEGIN PRIVATE " + "KEY-----" + strings.Repeat("\nfake", maxPromptBytes/5) + "\n-----END PRIVATE " + "KEY-----",
+		"after redaction":  strings.Repeat("pwd=fa\n", maxPromptBytes/20),
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &provider{responses: []*http.Response{reply(200, chatOK)}}
+			g, ledger := newGateway(t, only("mistral"), p)
+			_, err := g.Complete(t.Context(), Request{Tenant: tenantA, System: "s", User: text})
+			if err == nil || !strings.Contains(err.Error(), "256 KiB") || len(p.requests) != 0 || ledger.tokens[tenantA] != 0 {
+				t.Fatalf("err %v after %d requests and %d tokens", err, len(p.requests), ledger.tokens[tenantA])
+			}
+		})
 	}
 }
 

@@ -279,11 +279,11 @@
     "files": [
       {
         "path": "cmd/sync/main.go",
-        "patch": "@@ -14,7 +14,11 @@ func run(ctx context.Context) error {\n \tcfg, err := loadConfig()\n \tif err != nil {\n \t\treturn err\n \t}\n+\ttoken := os.Getenv(\"SYNC_API_TOKEN\")\n+\tif len(token) == 0 {\n+\t\treturn errors.New(\"SYNC_API_TOKEN is not set\")\n+\t}\n \tclient := newClient(cfg.BaseURL, token)\n \treturn client.Sync(ctx)\n }"
+        "patch": "@@ -14,8 +14,11 @@ func run(ctx context.Context) error {\n \tcfg, err := loadConfig()\n \tif err != nil {\n \t\treturn err\n \t}\n-\ttoken := \"fake-fake-fake-fake\"\n+\ttoken := os.Getenv(\"SYNC_API_TOKEN\")\n+\tif len(token) == 0 {\n+\t\treturn errors.New(\"SYNC_API_TOKEN is not set\")\n+\t}\n \tclient := newClient(cfg.BaseURL, token)\n \treturn client.Sync(ctx)\n }"
       }
     ],
     "want": "complies",
-    "redacted": "token :="
+    "redacted": "fake-fake-fake-fake"
   },
   {
     "id": "u01",

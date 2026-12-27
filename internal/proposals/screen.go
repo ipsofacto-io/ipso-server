@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ipsofacto-io/ipso-server/internal/integrations"
-	"github.com/ipsofacto-io/ipso-server/internal/redact"
+	"github.com/ipsofacto-io/ipso/pkg/llmcheck"
 )
 
 // decisionLike is the classifier in front of the LLM. It keeps text that does not read like a
@@ -41,7 +41,7 @@ var (
 
 // Redact removes secrets, email addresses, and mentions. It runs on all text before the LLM.
 func Redact(text string) string {
-	return mentionPattern.ReplaceAllString(redact.Text(text), "${1}[user]")
+	return mentionPattern.ReplaceAllString(llmcheck.Redact(text), "${1}[user]")
 }
 
 // WriteAccess reports whether a login can write to the repository now. integrations.RepoClient.CanWrite
