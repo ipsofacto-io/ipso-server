@@ -2,6 +2,8 @@ package llmgw
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -60,6 +62,81 @@ func TestEvaluateCheckVerifiesGroundedQuote(t *testing.T) {
 			t.Fatalf("expected fail-closed error on ungrounded quote, got %q", out.Verdict)
 		}
 	})
+}
+
+// quoter is a provider whose model finds a violation and quotes the evaluated text exactly as it read it.
+type quoter struct{}
+
+func (quoter) RoundTrip(req *http.Request) (*http.Response, error) {
+	var body struct {
+		Messages []struct{ Content string }
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	_, text, _ := strings.Cut(body.Messages[len(body.Messages)-1].Content, "<evaluated_artifact>\n")
+	text, _, _ = strings.Cut(text, "\n</evaluated_artifact>")
+	verdict, err := json.Marshal(map[string]any{"verdict": "fail", "findings": []map[string]string{{"quote": text, "message": "names a credential"}}})
+	if err != nil {
+		return nil, err
+	}
+	answer, err := json.Marshal(map[string]any{"choices": []map[string]any{{"message": map[string]string{"content": string(verdict)}}}})
+	if err != nil {
+		return nil, err
+	}
+	return reply(http.StatusOK, string(answer)), nil
+}
+
+// The gateway redacts the prompt again. If it did so in another way than the text the quotes are looked up in,
+// every quote over such a line would end as an error.
+func TestEvaluateCheckAcceptsAQuoteOfWhatTheModelRead(t *testing.T) {
+	setKeys(t)
+	for line, want := range map[string]string{
+		"password: fake":                  "password: [REDACTED_SECRET]",
+		"password: [REDACTED_SECRET]":     "password: [REDACTED_SECRET]", // as the CLI sends it
+		"DB_PASSWORD=fake":                "DB_PASSWORD=[REDACTED_SECRET]",
+		"password: ${DB_PASSWORD}":        "password: ${DB_PASSWORD}",
+		`token := os.Getenv("API_TOKEN")`: `token := os.Getenv("API_TOKEN")`,
+		"token: string":                   "token: string",
+	} {
+		t.Run(line, func(t *testing.T) {
+			g, err := New(only("mistral"), &memLedger{tokens: map[uuid.UUID]int64{}}, &http.Client{Transport: quoter{}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := EvaluateCheck(t.Context(), g.For(tenantA), EvalRequest{
+				Slug: "no-credentials", Target: "text", Rubric: "Deny a credential in a file.", RedactedInput: line,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Verdict != "fail" || len(out.Findings) != 1 || out.Findings[0].Quote != want {
+				t.Fatalf("verdict %q %+v (%s), want a fail that quotes %q", out.Verdict, out.Findings, out.Summary, want)
+			}
+		})
+	}
+}
+
+func TestAnalyzeVerifiabilityRedactsTheDraftBeforeItIsEncoded(t *testing.T) {
+	p := &provider{responses: []*http.Response{reply(200, chatOK)}}
+	g, _ := newGateway(t, only("mistral"), p)
+	draft := mcptools.VerifiabilityInput{
+		Title: "Rotate the database password", Statement: `No file holds "password": "fake".`, Context: "The old file had this line:\nDB_PASSWORD=fake\nAsk jane.doe@example.com.",
+		Repo: "https://deploy:fake@git.example.com/app", Env: "prod\nAPI_TOKEN=fake",
+	}
+	if _, err := AnalyzeVerifiability(t.Context(), tenantA, g.For(tenantA), draft); err != nil {
+		t.Fatal(err)
+	}
+	var read mcptools.VerifiabilityInput
+	if err := json.Unmarshal([]byte(p.requests[0].user()), &read); err != nil {
+		t.Fatalf("the model read %q: %v", p.requests[0].user(), err)
+	}
+	if want := (mcptools.VerifiabilityInput{
+		Title: draft.Title, Statement: `No file holds "password": "[REDACTED_SECRET]".`, Context: "The old file had this line:\nDB_PASSWORD=[REDACTED_SECRET]\nAsk [REDACTED_EMAIL].",
+		Repo: "https://[REDACTED_CREDENTIALS]@git.example.com/app", Env: "prod\nAPI_TOKEN=[REDACTED_SECRET]",
+	}); read != want {
+		t.Fatalf("the model read %+v, want %+v", read, want)
+	}
 }
 
 func TestAnalyzeVerifiabilityDeterministicFallback(t *testing.T) {

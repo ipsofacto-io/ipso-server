@@ -16,8 +16,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ipsofacto-io/ipso-server/internal/redact"
 	"github.com/ipsofacto-io/ipso-server/internal/verification"
+	"github.com/ipsofacto-io/ipso/pkg/llmcheck"
 )
 
 const (
@@ -91,7 +91,7 @@ func NeverSent(file string) bool {
 	name := path.Base(file)
 	lower := strings.ToLower(name)
 	return strings.HasPrefix(lower, ".env") || strings.HasSuffix(lower, ".pem") || strings.HasSuffix(lower, ".key") ||
-		sshKeyName.MatchString(name) || name == "CODEOWNERS" || redact.Text(file) != file
+		sshKeyName.MatchString(name) || name == "CODEOWNERS" || llmcheck.Redact(file) != file
 }
 
 // ParsePatch splits the patch GitHub keeps for one file into its hunks. Each hunk must hold exactly the
@@ -208,7 +208,7 @@ type shownHunk struct {
 	Diff string `json:"diff"`
 }
 
-// PrepareAdvisory redacts and encodes a request. The diff and the path go through redact.Text, which keeps
+// PrepareAdvisory redacts and encodes a request. The diff and the path go through llmcheck.Redact, which keeps
 // code readable, and the decision text through Redact. A request with no hunk, more than MaxAdvisoryHunks,
 // a check prompt longer than MaxCheckPromptRunes, or an encoding over 12 KiB is ErrAdvisoryRequest.
 func PrepareAdvisory(req AdvisoryRequest) (PreparedAdvisory, error) {
@@ -229,7 +229,7 @@ func PrepareAdvisory(req AdvisoryRequest) (PreparedAdvisory, error) {
 	}
 	shown := make([]shownHunk, len(req.Hunks))
 	for i, hunk := range req.Hunks {
-		shown[i] = shownHunk{N: i + 1, Path: redact.Text(hunk.Path), Diff: redact.Text(hunk.Text)}
+		shown[i] = shownHunk{N: i + 1, Path: llmcheck.Redact(hunk.Path), Diff: llmcheck.Redact(hunk.Text)}
 	}
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)

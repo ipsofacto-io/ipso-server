@@ -113,6 +113,10 @@ func analyzeWithLLM(ctx context.Context, complete CompleteFunc, req mcptools.Ver
 		`{"classification":"verifiable|ambiguous|human_attestation_only","summary":"short explanation","suggestions":["sharper wording"],"candidate_premises":[{"id":"regulatory-baseline","statement":"...","every":24}],"candidate_checks":[{"engine":"opa|semgrep|checkov|kyverno|llm","target":"diff|terraform-plan|kubernetes-manifest|json-snapshot|text","mode":"block|warn","max_age_days":7,"rationale":"...","llm_spec":"{...}"}]}`,
 		"Never invent URLs or metrics about people.",
 	}, "\n")
+	// Redacted before the text is encoded as JSON, which can hide the shape of a secret.
+	for _, field := range []*string{&req.Title, &req.Statement, &req.Context, &req.Repo, &req.Env} {
+		*field = llmcheck.Redact(*field)
+	}
 	payload, _ := json.Marshal(req)
 	comp, err := complete(ctx, sys, string(payload), 1536)
 	if err != nil {
