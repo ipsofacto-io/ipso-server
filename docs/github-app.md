@@ -2,23 +2,43 @@
 
 ## Context
 
-`ipso-server webhooks` is the service behind the ipso GitHub App. The App and a CI workflow can check the same pull request independently.
-
-![One pull request branches into GitHub App validation and CI engine checks](diagrams/github-app.svg)
-
-The App validates changed decision files and annotates invalid ones in the `ipso / decisions` check run. It does not run engine checks. To check the code or a plan against the decisions, run [`ipso-action`](https://github.com/ipsofacto-io/ipso-action) in CI.
+Tom, a backend developer in an online shop, moves the review date of a decision to next summer. It's one line in a Markdown file. Tom types `30-06-2027`, the way dates are written in the office, and a colleague approves the pull request without looking twice.
 
 ## Problem
 
-A GitHub App with a wider permission set, or an installation that is not bound to a tenant, would read or write a repository the service has no decision for.
+ipso reads dates as `2027-06-30`, so the file is no longer a valid decision. Nobody notices at the merge. The next morning `ipso check` fails on that file in the CI of every pull request, and people who never touched it have to find out why.
 
 ## Before you start
 
-Registration is in the browser, under the organization's GitHub Apps settings. Use the settings in Register the App. The service reads them back at start and refuses to run on any other permission set.
+Registration is in the browser, under the organization's GitHub Apps settings. Use the settings in [Register the App](#register-the-app). The service reads them back at start and refuses to run on any other permission set.
 
 ## Solution
 
-For each delivery, `ipso-server webhooks` uses the application database role to look up the tenant that owns the installation. If you configure an LLM gateway, the service also records decision proposals and token usage for that tenant.
+`ipso-server webhooks` is the service behind the ipso GitHub App. It validates the decision files a pull request changes and annotates the invalid ones in the `ipso / decisions` check run, before the merge.
+
+![One pull request branches into GitHub App validation and CI engine checks](diagrams/github-app.svg)
+
+The App and a CI workflow can check the same pull request independently. The App does not run engine checks. To check the code or a plan against the decisions, run [`ipso-action`](https://github.com/ipsofacto-io/ipso-action) in CI.
+
+### 1. Kate: install the App
+
+Kate, the platform engineer, [registers the App](#register-the-app), installs it on the organization and [binds the installation](#bind-an-installation-to-its-tenant) to the shop's tenant. Then Kate [runs the service](#run-the-service). The repositories need no workflow file for this.
+
+### 2. Tom: read the failed check
+
+Tom opens the pull request, and `ipso / decisions` fails on it with an annotation on the decision file. `ipso check` finds the same mistake on Tom's machine:
+
+```text
+docs/decisions/unit-tests-ran.md: /review_by: '30-06-2027' does not match pattern '^(?:[0-9]{4})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$'
+```
+
+### 3. Tom: fix the date
+
+Tom writes `2027-06-30` and pushes. The check runs on the new commit and passes, and the colleague merges a decision that still works. Kate makes `ipso / decisions` a required check in the branch rules, because on its own a failed check doesn't stop a merge.
+
+### What the service may read and write
+
+For each delivery, `ipso-server webhooks` uses the application database role to look up the tenant that owns the installation. An installation that no tenant owns starts nothing, and the App runs only with the permissions listed below. So the service never reads or writes a repository that no tenant owns. If you configure an LLM gateway, the service also records decision proposals and token usage for that tenant.
 
 ### Register the App
 

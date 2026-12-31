@@ -1,5 +1,21 @@
 # Verdict uploads
 
+## When you need this
+
+**Situation:** James, a staff engineer in an online shop, wants to know which repositories pass the decision about public buckets. CI has checked it for weeks.
+
+**Problem:** The answers are in the job logs of six repositories. James would have to open each run, and the oldest logs are already deleted.
+
+**Solution:** Each job sends its verdict report to the control plane, without source code. James then reads one list for all repositories.
+
+**Steps:**
+
+1. Kate, the platform engineer, [turns uploads on](#turn-it-on).
+2. Each repository gets two inputs and one permission for [`ipso-action`](#upload-from-a-workflow).
+3. James calls [`GET /v1/verdicts`](#read-the-results) with the decision's slug and looks at the newest result of each repository. A repository that isn't in the list hasn't uploaded one.
+
+## What the two routes do
+
 A CI job uploads the verdicts of an `ipso check` run, and the control plane stores them under the tenant that owns the repository, so a person sees check results per repository and decision. The route is `POST /v1/verdicts` and the read is `GET /v1/verdicts`, both described in [api/openapi.yaml](../api/openapi.yaml).
 
 ## What is uploaded and what is not

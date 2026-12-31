@@ -1,5 +1,22 @@
 # Roles
 
+## When you need this
+
+**Situation:** James, a staff engineer in an online shop, is on a train and asks Kate to approve a draft. Kate, the platform engineer, is the admin of the control plane.
+
+**Problem:** The API answers 403 `{"error":"forbidden"}`. It doesn't say which role is missing, and Kate thought an admin could do everything.
+
+**Solution:** The tables on this page say which role takes which action. An admin manages people and structure, and doesn't approve.
+
+**Steps:**
+
+1. Find the approval under [The write routes](#the-write-routes). It needs `approver` or `decision-owner`.
+2. Compare it with your role under [The seven roles](#the-seven-roles).
+3. Ask somebody who holds that role for every scope the decision names.
+4. If nobody does, an admin [grants the role](#bind-and-revoke) to the right person.
+
+## How a call is checked
+
 Every route of the control plane API and every call of remote MCP asks a role policy before it runs. The policy is Rego, embedded in the binary from [internal/authz/policy.rego](../internal/authz/policy.rego) and compiled when the process starts, with no network and no clock. A policy that does not compile stops the process. Authentication still decides who calls. The policy decides what that principal may do.
 
 A principal holds a role through a row of `identity.role_binding`. A principal with no binding is refused every route with 403 `{"error":"forbidden"}`, the same answer as a token that speaks for no principal, and the answer says nothing about the resource. The server logs one line with the tenant, the principal, the operation and the action.
@@ -16,7 +33,7 @@ A principal holds a role through a row of `identity.role_binding`. A principal w
 | `auditor` | yes | yes | | | | | |
 | `agent` | yes | | yes | | | | |
 
-The table covers writes such as approving drafted checks, inviting people, changing or revoking roles and exporting the tenant. The five `GET /v1/audit/*` routes and `GET /v1/audit-log` need `auditor` or `admin`. Every other read, and the MCP tools, need any role. Proposing over MCP needs `contributor`, `decision-owner`, `approver` or `agent`.
+The table covers writes such as approving drafted checks, inviting people, changing or revoking roles and exporting the tenant. The five `GET /v1/audit/*` routes and `GET /v1/audit-log` need `auditor` or `admin`. Reading invitations, role bindings, agent pins and exports needs `admin`. Every other read, and the MCP tools, need any role. Proposing over MCP needs `contributor`, `decision-owner`, `approver` or `agent`.
 
 An admin manages people and structure and does not approve or waive, so the person who grants a role is not the person who approves a decision.
 

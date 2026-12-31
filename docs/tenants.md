@@ -1,5 +1,22 @@
 # Onboard, export, restore and offboard a tenant
 
+## When you need this
+
+**Situation:** Kate, a platform engineer, runs one control plane for an online shop and for a partner agency, each in its own tenant. The agency ends its contract and asks for its data.
+
+**Problem:** The agency wants a file it can read without ipso. After that, none of its rows may stay in the live database, and the shop's rows sit in the same tables.
+
+**Solution:** One command exports a tenant. Another one deletes it and checks that nothing is left.
+
+**Steps:**
+
+1. Ask the agency for its public age key, so only the agency can open the file.
+2. Make the [export](#export) and hand it over.
+3. Stop the tenant's api and worker, and run [`tenant offboard`](#offboard).
+4. Tell the agency [what the deletion covers](#what-the-deletion-covers). Backups expire later.
+
+## The commands
+
 `ipso-server tenant` runs the life of a tenant from onboarding to deletion. These are operator commands. Each prints a JSON report of counts and table names and never a row. An admin of a tenant can also export it through the API, without an operator: see [Export through the API](#export-through-the-api).
 
 | Command | Credential | What it does |
@@ -18,7 +35,7 @@
 export IPSO_DATABASE_URL=postgres://ipso_app:...@db.example/ipso
 export IPSO_TENANT_KEK="$(cat /path/to/kek.b64)"
 ipso-server tenant create --tenant 0190a0a0-0000-7000-8000-000000000001 --name acme \
-  --person 0190a0a0-0000-7000-8000-0000000000a1 --person-name "Ada" \
+  --person 0190a0a0-0000-7000-8000-0000000000a1 --person-name "Kate" \
   --issuer https://accounts.google.com --subject 110169484474386276334
 ```
 

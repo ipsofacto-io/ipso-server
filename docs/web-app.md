@@ -1,5 +1,21 @@
 # Web app
 
+## When you need this
+
+**Situation:** On Monday morning James, a staff engineer and approver in an online shop, finds three drafts in the review inbox. A model found one in a pull request, and coding agents proposed two.
+
+**Problem:** If James approves too quickly, a wrong rule applies to everyone. If nobody looks, a good one waits for weeks.
+
+**Solution:** The inbox shows the drafts in one place, and only a person with the right role can answer.
+
+**Steps:**
+
+1. Open `/inbox` and read each draft.
+2. Approve it with an owner, dates and scopes, or reject it. [Taking an action](#taking-an-action) says which role each answer needs.
+3. If it replaces a decision in force, open the supersession form from the notice. The approval alone doesn't end the old decision.
+
+## What the web app is
+
 The web app is the browser view of the control plane: the registry, the review queues, the waivers and the audit questions, and the actions a person takes on them: approve or reject a draft or a drafted check, record a waiver, record a supersession, clear a premise review reason. An admin also changes the premise allowlist, starts and downloads the export of the tenant, and invites people. It is a React, Vite and TypeScript single-page app in [web/](../web), built into the `ipso-server` binary and served by the `api` role.
 
 ## What it shows
