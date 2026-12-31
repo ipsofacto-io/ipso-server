@@ -1,5 +1,22 @@
 # Telemetry
 
+## When you need this
+
+**Situation:** On Monday three people in an online shop tell Kate, the platform engineer, that signing in to the control plane is slow. After that, every page opens at once.
+
+**Problem:** Nothing failed, so there's no error to look for. Kate can't tell which request is slow, or if it's slow for everyone.
+
+**Solution:** With one variable set, each role sends how long every request took, by route and without a name or an email.
+
+**Steps:**
+
+1. [Turn telemetry on](#turn-it-on) and import the [dashboards](#dashboards).
+2. Compare the routes on the latency panel of `ipso-api`. A sign-in ends in `/auth/callback/{provider}`.
+3. Follow a dot on that line to the trace of one slow request.
+4. Search the [logs](#logs) for its `trace_id`. Calls to other services have [no span of their own](#not-covered).
+
+## What telemetry is
+
 `ipso-server` can send OpenTelemetry traces and metrics over OTLP/HTTP. It sends nothing until an operator sets one variable, so an install that is not told where to send telemetry sends none.
 
 ## Turn it on

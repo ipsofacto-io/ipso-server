@@ -1,5 +1,22 @@
 # Control-plane architecture
 
+## When you need this
+
+**Situation:** Kate, a platform engineer in an online shop, asked for an export of the shop's decisions an hour ago. It still says `pending`, but every page of the web app works.
+
+**Problem:** Kate doesn't know which process makes the export. Restarting everything could stop work that is running fine.
+
+**Solution:** This page says which process does what, and what each one leaves in the database.
+
+**Steps:**
+
+1. Find who makes an export under [Background worker](#background-worker-internalworker). The API only stores the request, and the worker looks for requests every minute.
+2. A request that waits longer usually means that no worker is running for the tenant.
+3. Run `ipso-server probe` in the worker's container. The worker has no port, so the command reads its heartbeat file.
+4. Start the worker. It finds the waiting request by itself.
+
+## How the parts fit together
+
 The `ipso-server` control plane stores decisions, enforces tenant boundaries and runs background jobs.
 
 ![Clients, API, worker and optional integrations around the shared PostgreSQL database](diagrams/control-plane.svg)

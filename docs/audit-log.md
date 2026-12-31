@@ -1,5 +1,21 @@
 # The audit log
 
+## When you need this
+
+**Situation:** An auditor visits an online shop. Sarah, a security engineer, shows who recorded a waiver in March. The auditor asks how the shop knows that nobody removed a line.
+
+**Problem:** "Nobody has access" is a promise and not a proof. An administrator of the database could change a table.
+
+**Solution:** Each entry carries the hash of the one before it. A changed entry, or one missing in the middle, breaks the chain, and a command finds the place. Entries cut off at the end need an older copy of the head.
+
+**Steps:**
+
+1. An operator runs [`ipso-server audit-log verify`](#checking-it-ipso-server-audit-log-verify) and shows the report.
+2. Sarah, who holds the auditor role, reads the entries through [`GET /v1/audit-log`](#reading-it-get-v1audit-log).
+3. They compare the head with an older one kept outside the database.
+
+## What the log records
+
 `identity.action_log` records actions by people, agents and operator commands. The database orders entries in a separate hash chain for each tenant. Changing or removing an entry breaks the chain. An auditor or an admin reads it as JSON lines, and an operator checks it with a command.
 
 ## What is in the log

@@ -1,5 +1,21 @@
 # Database setup and migrations
 
+## When you need this
+
+**Situation:** Kate, a platform engineer, wants to run the control plane on the managed PostgreSQL an online shop already pays for. Its admin account isn't a superuser.
+
+**Problem:** One step of the setup needs a superuser, and another one may. If Kate finds out during the install, the day ends with a half-prepared database.
+
+**Solution:** The preparation is a short list that an administrator runs once. ipso itself never runs as a superuser.
+
+**Steps:**
+
+1. Ask the provider who can run step 5 of the [bootstrap](#one-time-administrator-bootstrap), the leakproof function, as a superuser. Ask too if step 3, the extension, needs one, and if they allow the optional grant of step 4.
+2. Do the other steps there, such as the two login roles and the empty database.
+3. Run [`ipso-server migrate`](#running-migrations) over a direct connection, not through a pooler.
+
+## Where ipso keeps its data
+
 `ipso-server` stores its bitemporal decision registry, identity tables, and River job queue in **PostgreSQL 18**.
 
 ## One-time administrator bootstrap

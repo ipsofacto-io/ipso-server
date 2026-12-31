@@ -2,23 +2,37 @@
 
 ## Context
 
-The supported install is the Helm chart at `charts/ipso` and the Compose bundle at `deploy/bundle`. The file `compose.yaml` in the repository root is the laptop stack, with Dex and a test user, and it is not this install.
-
-See the [control-plane architecture](architecture.md) for how the API and worker share PostgreSQL and which integrations are optional.
+Kate, a platform engineer, looks after six repositories of an online shop. Each one has its own folder of decisions. Before an audit, Sarah, a security engineer, asks one question: which decisions apply to the payment service in production today?
 
 ## Problem
 
-A cluster install that creates its own Secret from chart values, or that runs an identity provider inside the chart, puts a credential and a login in the place this chart refuses to own.
+Kate opens six folders. Two of them hold different versions of the same company decision, and nothing says which one is right. The answer takes an afternoon, and the next merge makes it out of date.
 
 ## Before you start
 
 You need Helm 4 and Kubernetes 1.29 or newer for the chart, or Docker Compose v2 for the bundle. The api process discovers an https identity provider at start. The chart and the bundle do not run one, and they do not create a person unless you ask them to.
 
+To try the API without a cluster, use the [laptop stack](local-stack.md).
+
 ## Solution
 
-The supported install is the Helm chart at `charts/ipso` and the Compose bundle at `deploy/bundle`. The file `compose.yaml` in the repository root is the laptop stack, with Dex and a test user, and it is not this install.
+The control plane keeps the decisions of every repository in one registry and answers that question for any of them. The supported install is the Helm chart at `charts/ipso` and the Compose bundle at `deploy/bundle`. The file `compose.yaml` in the repository root is the laptop stack, with Dex and a test user, and it is not this install.
 
-You need Helm 4 and Kubernetes 1.29 or newer for the chart, or Docker Compose v2 for the bundle. The api process discovers an https identity provider at start. The chart and the bundle do not run one, and they do not create a person unless you ask them to.
+The chart never makes a Secret from its values and runs no identity provider, so credentials and logins stay where you already keep them. See the [control-plane architecture](architecture.md) for how the API and worker share PostgreSQL and which integrations are optional.
+
+### 1. Kate: prepare the Secret
+
+Kate builds the server image, loads it into the cluster and notes its digest, because no image is published yet. Then Kate creates [the Secret](#secret) with the database passwords, and a second one with the bootstrap key. No password goes into the chart values.
+
+### 2. Kate: install the chart
+
+Kate runs [the install command](#install) with the digest, the name of the Secret, the tenant id and the shop's identity provider. With `bootstrap.enabled=true`, a Job creates the tenant and makes Kate its first admin. When the rollouts are done, `GET /healthz` on the front returns 204. Then Kate turns `bootstrap.enabled` off, upgrades, and deletes the Secret with the bootstrap key.
+
+### 3. Kate: ask one place
+
+A new registry is empty, and it does not read the six folders. A decision enters it when a person approves a proposal. The proposal comes from a pull request discussion, a coding agent or another person. An admin like Kate cannot approve one, so the shop needs an [approver or a decision owner](roles.md) too. They join with an invitation, which needs [browser sign-in](#browser-sign-in), so Kate sets `signIn.publicURL` and `signIn.providers` in the chart values and invites them.
+
+Once the decisions are in, `POST /v1/resolve` takes a repository, an environment and a list of paths, and returns the decisions in force for them. Kate answers Sarah with one request for the payment service. The same address answers for the other five repositories.
 
 ### Chart values
 

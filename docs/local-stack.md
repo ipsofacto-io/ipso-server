@@ -2,11 +2,11 @@
 
 ## Context
 
-One Compose file starts the control plane with everything it needs: PostgreSQL 18, the migrations, a seeded tenant, Dex as the OIDC provider, and the worker that runs its jobs. It is for trying the API and for developing against it.
+Emma, a payments developer in an online shop, wants to write a small script that lists the decisions of a repository in the team's release notes. The script needs the control plane API. Kate, the platform engineer, hasn't installed it yet and asks if it's worth a cluster.
 
 ## Problem
 
-The API needs a database, an https issuer, and a person before a laptop can call it. Standing those up by hand is not the point of a local try.
+Emma can't answer without trying it. But the API needs a database, an https issuer, and a person before it answers one call. Setting those up by hand takes longer than writing the script.
 
 ## Before you start
 
@@ -16,7 +16,41 @@ You need Docker with Compose v2. Copy `.env.example` to `.env`. The values in `.
 
 One Compose file starts the control plane with everything it needs: PostgreSQL 18, the migrations, a seeded tenant, Dex as the OIDC provider, and the worker that runs its jobs. It is for trying the API and for developing against it. It is not a supported install: the Helm chart and the bundle are [docs/install.md](install.md).
 
-You need Docker with Compose v2.
+### 1. Emma: start the stack
+
+Emma copies the test values and starts everything with [two commands](#start-the-stack). The first start builds the server image, so it takes a few minutes.
+
+### 2. Emma: make the first call
+
+Emma asks Dex for a token as under [Call the API](#call-the-api) and lists the scopes. The registry is new, so the list is empty:
+
+```json
+{"known":"2026-12-31T13:51:04.69465484Z","scopes":[]}
+```
+
+The same call without the token is refused with 401:
+
+```json
+{"error":"unauthorized"}
+```
+
+### 3. Emma: add something to read
+
+The seeded person is an admin, who may create scopes. Emma creates one for the shop:
+
+```sh
+curl --silent -X POST http://127.0.0.1:8080/v1/scopes \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"kind":"org","selector":"shop"}'
+```
+
+```json
+{"id":"01a2cc5e-7c8f-7ed5-be6a-b7216999f006","parent_id":null,"kind":"org","selector":"shop"}
+```
+
+Now Emma knows which token the API wants and what its answers look like, and can write the script. On a real install the address is another one, and the token comes from the company's identity provider. Emma [removes the stack](#clean-up) and tells Kate what the team would use.
+
+### Start the stack
 
 ```sh
 cp .env.example .env
