@@ -57,6 +57,8 @@ Two settings of `ipso-server --role=api` turn on sign-in, and they are set toget
 
 Each provider has an `id`, which is the last part of its redirect URI: `{IPSO_PUBLIC_URL}/auth/callback/{id}`. Register that exact URI with the provider. `kind` is `oidc` for a provider that returns an ID token and `github` for GitHub's OAuth 2.0 sign-in, which returns none. The secret variable starts with `IPSO_LOGIN_` and must be set.
 
+With the Helm chart you do not write either variable. Set `signIn.publicURL` and `signIn.providers`, and keep each client secret as a key in `existingSecret`. The chart writes the JSON and names the secret variables, as [docs/install.md](install.md#browser-sign-in) shows. The chart takes the kinds `oidc` and `github`.
+
 The process refuses to start when a provider cannot be discovered over https, when two providers share an id or an issuer, when there is more than one GitHub provider, when a `client_id` equals the audience of the API or of remote MCP, or when the public URL is not an origin. A provider that is down at start stops the process, so a login that does not work is never served.
 
 ### Register the application

@@ -1,0 +1,17 @@
+signIn:
+  publicURL: https://ipso.example.test
+  providers:
+    - id: google
+      kind: oidc
+      issuer: https://accounts.google.com
+      clientID: 1234.apps.googleusercontent.com
+      clientSecretKey: google-client-secret
+    - id: company-idp
+      kind: oidc
+      issuer: https://idp.example.test/dex
+      clientID: ipso-login
+      clientSecretKey: company-client-secret
+    - id: github
+      kind: github
+      clientID: Iv1.abcdef
+      clientSecretKey: github-client-secret
