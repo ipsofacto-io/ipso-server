@@ -33,6 +33,8 @@ You need Helm 4 and Kubernetes 1.29 or newer for the chart, or Docker Compose v2
 | `oidc.caSecretKey` | empty | Optional key in `existingSecret` whose PEM replaces the api trust store. Leave it empty for a public issuer. Do not set it on the worker: premise probes need the public roots. |
 | `oidc.namespace` | empty | Namespace of an in-cluster issuer that is not in the release namespace. Empty leaves that path closed. A public issuer does not need it. |
 | `oidc.port` | `443` | Port in the issuer URL. Used only when `oidc.namespace` is set. |
+| `signIn.publicURL` | empty | Origin people open in the browser, such as `https://ipso.example.com`. Set it together with `signIn.providers`, or leave both empty and [browser sign-in](#browser-sign-in) is off. |
+| `signIn.providers` | `[]` | Identity providers of browser sign-in. Each client secret is a key in `existingSecret`. |
 | `bootstrap.enabled` | `false` | When true, a Job creates the tenant and its first person. |
 | `bootstrap.kekSecret` | empty | Secret that holds key `tenant-kek`, mounted only on that Job. |
 | `postgresql.enabled` | `true` | In-cluster PostgreSQL 18. Set false to use a database you prepared. |
@@ -65,7 +67,9 @@ A private issuer CA is an extra key, named by `oidc.caSecretKey`:
 kubectl create secret generic ipso -n ipso --from-file=oidc-ca.pem=ca.pem --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Apply that together with the other keys. `SSL_CERT_FILE` replaces Go's pool, so the file has to contain every root the api should trust.
+Apply that together with the other keys. `SSL_CERT_FILE` replaces Go's pool, so the file has to contain every root the api should trust, including the roots of the providers of browser sign-in.
+
+Each provider of [browser sign-in](#browser-sign-in) needs one more key, with the client secret the provider gave you.
 
 The bootstrap key is a different Secret:
 
@@ -149,9 +153,47 @@ To create the first person on that install, also set `bootstrap.enabled=true`, `
 
 `GET /healthz` on the front returns 204 after the api has passed its start gates: the application role, a tenant row, and the issuer's metadata. It does not check a token. Every other route still requires the issuer.
 
+### Browser sign-in
+
+The bootstrap Job makes one admin, and an admin cannot approve a proposal. Everyone else joins with an invitation, which needs browser sign-in, so set it up before you invite the first [approver or decision owner](roles.md).
+
+1. Choose the origin people will open, such as `https://ipso.example.com`. The chart installs no Ingress and does not terminate TLS, so a proxy in front of the front Service does both.
+2. [Register the application](login.md#register-the-application) with the provider. The redirect URI is `{signIn.publicURL}/auth/callback/{id}`.
+3. Add the client secret to `existingSecret` under a key you choose, for example `google-client-secret`.
+4. Put the providers in a values file and pass it to `helm upgrade` with `-f`, next to the values of the install:
+
+```yaml
+signIn:
+  publicURL: https://ipso.example.com
+  providers:
+    - id: google
+      kind: oidc
+      issuer: https://accounts.google.com
+      clientID: 1234.apps.googleusercontent.com
+      clientSecretKey: google-client-secret
+    - id: github
+      kind: github
+      clientID: Iv1.abcdef
+      clientSecretKey: github-client-secret
+```
+
+| Field | What it holds |
+| --- | --- |
+| `id` | The last part of the redirect URI: a lowercase name of letters, digits and hyphens. |
+| `kind` | `oidc` or `github`. |
+| `issuer` | https issuer of an `oidc` provider. Leave it out for `github`. |
+| `clientID` | Client id of the application. It must differ from `oidc.audience`. Put it in quotes when it looks like a number. |
+| `clientSecretKey` | Key in `existingSecret` that holds the client secret. |
+
+The render fails when only one of `signIn.publicURL` and `signIn.providers` is set, and when a provider has a field that is not in this table, so a client secret written in the values is refused. The api checks the rest when it starts. It asks every `oidc` provider for its metadata, and does not start when one of them does not answer. During an upgrade the old api pod keeps serving until the new one is ready, so read the log of the new pod when the rollout does not finish.
+
+A pod reads a client secret only when it starts. After you change one in the Secret, run `kubectl --namespace ipso rollout restart deploy/ipso-api`.
+
+Then [check the provider](login.md#check-a-real-provider) and [invite a person](login.md#invite-a-person). The first admin is the subject of `oidc.issuer` that `bootstrap.subject` names. That person can sign in here when a provider has that same issuer and gives the same subject. Otherwise they make the first invitation with a bearer token of `oidc.issuer`.
+
 ### Network
 
-Each chart pod is default-deny when `networkPolicy.enabled` is true. DNS is allowed. The api may reach pods in the release namespace, and TCP 443 on public addresses. Set `oidc.namespace` and `oidc.port` when the issuer is an in-cluster Service in another namespace: that opens TCP to pods in that namespace on that port, and it does not open the private ranges. The worker may reach PostgreSQL, and TCP 80 and 443 on public addresses, which is the premise probe. The migrate Job, the bootstrap Job, and the worker do not get the api's open namespace egress. Public allows exclude `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `169.254.0.0/16`.
+Each chart pod is default-deny when `networkPolicy.enabled` is true. DNS is allowed. The api may reach pods in the release namespace, and TCP 443 on public addresses. Set `oidc.namespace` and `oidc.port` when the issuer is an in-cluster Service in another namespace: that opens TCP to pods in that namespace on that port, and it does not open the private ranges. The providers of browser sign-in use the same paths: a public provider answers on 443, and one inside the cluster is in the release namespace or in `oidc.namespace` on `oidc.port`. For a provider anywhere else, add a NetworkPolicy of your own that selects the api pods, because Kubernetes adds up the policies of a pod. The front passes every path to the api, so the callback of a sign-in needs no rule. The worker may reach PostgreSQL, and TCP 80 and 443 on public addresses, which is the premise probe. The migrate Job, the bootstrap Job, and the worker do not get the api's open namespace egress. Public allows exclude `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `169.254.0.0/16`.
 
 kindnet does not enforce NetworkPolicy, and a default k3s install does not either. The manifest is still applied. A cluster enforces it when its CNI does.
 

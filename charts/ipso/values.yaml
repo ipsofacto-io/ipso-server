@@ -7,7 +7,8 @@ image:
 
 # Name of a Secret the operator creates. The chart does not create one.
 # Keys: database-url, migrate-database-url, and, when PostgreSQL is in the cluster,
-# postgres-password, migrate-password, app-password. Optional key named by oidc.caSecretKey.
+# postgres-password, migrate-password, app-password. Optional keys: the one named by oidc.caSecretKey, and
+# one client secret for each entry of signIn.providers.
 existingSecret: ""
 
 # The one tenant this release serves. Not a secret.
@@ -26,6 +27,27 @@ oidc:
   namespace: ""
   # Port in the issuer URL. Used only when namespace is set.
   port: 443
+
+# Browser sign-in, which is how people join with an invitation. Off while both values are empty, and the render
+# fails when only one is set. A provider on a public address needs https on port 443: the policy of the api opens
+# no other public port. A provider in another namespace of the cluster uses oidc.namespace and oidc.port.
+signIn:
+  # Origin people open in the browser, for example https://ipso.example.com. It has no path. http is accepted for
+  # localhost, 127.0.0.1 and [::1] only. The chart does not terminate TLS, so a proxy in front of the Service does.
+  publicURL: ""
+  # Register {publicURL}/auth/callback/{id} with each provider. Every field is a string. For example:
+  #   - id: google
+  #     kind: oidc
+  #     issuer: https://accounts.google.com
+  #     clientID: 1234.apps.googleusercontent.com
+  #     clientSecretKey: google-client-secret
+  #   - id: github
+  #     kind: github
+  #     clientID: Iv1.abcdef
+  #     clientSecretKey: github-client-secret
+  # kind is oidc or github, and github takes no issuer. clientSecretKey is a key in existingSecret, never the secret.
+  # clientID must differ from oidc.audience.
+  providers: []
 
 # Traces and metrics of the api and the worker (ADR-0155). Nothing is sent while endpoint is empty. The other OTEL_*
 # variables (headers, sampler, export interval) are not chart values: the Collector the endpoint names does the

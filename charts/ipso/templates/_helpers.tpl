@@ -11,6 +11,7 @@
 {{- else if .Values.telemetry.namespace -}}
 {{- fail "telemetry.namespace is set and telemetry.endpoint is not" -}}
 {{- end -}}
+{{- include "ipso.signInChecks" . -}}
 {{- if .Values.bootstrap.enabled -}}
 {{- $_ := required "bootstrap.tenantName is required" .Values.bootstrap.tenantName -}}
 {{- $_ := required "bootstrap.person is required" .Values.bootstrap.person -}}
@@ -18,6 +19,93 @@
 {{- $_ := required "bootstrap.subject is required" .Values.bootstrap.subject -}}
 {{- $_ := required "bootstrap.kekSecret is required" .Values.bootstrap.kekSecret -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Browser sign-in. The api refuses to start with only one of the two settings. The rest is what the manifest needs: an
+id that makes a variable name, and a field that is known, so a client secret written in the values never renders.
+The api checks everything else at start.
+*/}}
+{{- define "ipso.signInChecks" -}}
+{{- $publicURL := .Values.signIn.publicURL -}}
+{{- $providers := .Values.signIn.providers -}}
+{{- if and $publicURL (not $providers) -}}
+{{- fail "signIn.publicURL is set and signIn.providers is not" -}}
+{{- end -}}
+{{- if and $providers (not $publicURL) -}}
+{{- fail "signIn.providers is set and signIn.publicURL is not" -}}
+{{- end -}}
+{{- if $providers -}}
+{{- if not (regexMatch "^(https://[^/?#@\\s]+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?)/?$" $publicURL) -}}
+{{- fail "signIn.publicURL must be an https origin with no path, or http for localhost, 127.0.0.1 and [::1]" -}}
+{{- end -}}
+{{- if not (kindIs "slice" $providers) -}}
+{{- fail "signIn.providers must be a list" -}}
+{{- end -}}
+{{- $ids := list -}}
+{{- range $index, $provider := $providers -}}
+{{- $where := printf "signIn.providers[%d]" $index -}}
+{{- if not (kindIs "map" $provider) -}}
+{{- fail (printf "%s must hold id, kind, clientID and clientSecretKey" $where) -}}
+{{- end -}}
+{{- range $field, $value := $provider -}}
+{{- if not (has $field (list "id" "kind" "issuer" "clientID" "clientSecretKey")) -}}
+{{- fail (printf "%s.%s is not a field of a provider. A client secret is a key in existingSecret, named by clientSecretKey" $where $field) -}}
+{{- end -}}
+{{- if not (kindIs "string" $value) -}}
+{{- fail (printf "%s.%s must be a string, in quotes when it looks like a number" $where $field) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z][a-z0-9-]{0,31}$" (get $provider "id")) -}}
+{{- fail (printf "%s.id must be a lowercase name of at most 32 letters, digits and hyphens" $where) -}}
+{{- end -}}
+{{- if has $provider.id $ids -}}
+{{- fail (printf "%s.id is used twice" $where) -}}
+{{- end -}}
+{{- $ids = append $ids $provider.id -}}
+{{- if eq (get $provider "kind") "oidc" -}}
+{{- if not (regexMatch "^https://[^/\\s]+" (get $provider "issuer")) -}}
+{{- fail (printf "%s.issuer must be an https URL" $where) -}}
+{{- end -}}
+{{- else if eq (get $provider "kind") "github" -}}
+{{- if get $provider "issuer" -}}
+{{- fail (printf "%s.issuer is set, and the kind github takes none" $where) -}}
+{{- end -}}
+{{- else -}}
+{{- fail (printf "%s.kind must be oidc or github" $where) -}}
+{{- end -}}
+{{- $_ := required (printf "%s.clientID is required" $where) $provider.clientID -}}
+{{- $_ := required (printf "%s.clientSecretKey is required" $where) $provider.clientSecretKey -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The variable that holds the client secret of one provider. An id has no underscore, so two ids never share one. */}}
+{{- define "ipso.signInSecretEnv" -}}
+{{- printf "IPSO_LOGIN_%s_SECRET" (.id | upper | replace "-" "_") -}}
+{{- end -}}
+
+{{/* Browser sign-in of the api. The providers name the variables of their secrets, so the JSON holds none. */}}
+{{- define "ipso.signInEnv" -}}
+{{- $providers := list -}}
+{{- range .Values.signIn.providers -}}
+{{- $provider := dict "id" .id "kind" .kind "client_id" .clientID "client_secret_env" (include "ipso.signInSecretEnv" .) -}}
+{{- if .issuer -}}
+{{- $_ := set $provider "issuer" .issuer -}}
+{{- end -}}
+{{- $providers = append $providers $provider -}}
+{{- end -}}
+- name: IPSO_PUBLIC_URL
+  value: {{ .Values.signIn.publicURL | quote }}
+- name: IPSO_LOGIN_PROVIDERS
+  value: {{ $providers | toJson | quote }}
+{{- range .Values.signIn.providers }}
+- name: {{ include "ipso.signInSecretEnv" . }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $.Values.existingSecret }}
+      key: {{ .clientSecretKey | quote }}
+{{- end }}
 {{- end -}}
 
 {{/* The one variable that turns telemetry on in the api and the worker (ADR-0155). */}}

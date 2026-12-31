@@ -7,6 +7,57 @@ cd "$root"
 mode=${1:-lint}
 cluster=ipso-chart
 
+# A render with these arguments fails, and the error holds the first one.
+must_not_render() {
+  local want=$1 got
+  shift
+  if got=$(helm template ipso charts/ipso -f charts/ipso/ci/values.yaml "$@" 2>&1); then
+    echo "a render that must fail succeeded: ${want}" >&2
+    exit 1
+  fi
+  if ! grep -qF -- "$want" <<<"$got"; then
+    echo "the render failed for another reason than: ${want}" >&2
+    printf '%s\n' "$got" >&2
+    exit 1
+  fi
+}
+
+# Browser sign-in is off in the default render. One provider and several reach the api only, and each client secret
+# is a reference to a key of the existing Secret.
+lint_sign_in() {
+  local out sign_in=charts/ipso/ci/sign-in-values.yaml
+  out=$(mktemp)
+  helm lint charts/ipso -f charts/ipso/ci/values.yaml -f "$sign_in"
+  helm template ipso charts/ipso -f charts/ipso/ci/values.yaml -f "$sign_in" >"$out"
+  python3 charts/ipso/ci/check_render.py "$out" --provider=google --provider=company-idp --provider=github
+  local one=(
+    --set-string signIn.publicURL=http://localhost:8080
+    --set-string 'signIn.providers[0].id=dex'
+    --set-string 'signIn.providers[0].kind=oidc'
+    --set-string 'signIn.providers[0].issuer=https://idp.example.test/dex'
+    --set-string 'signIn.providers[0].clientID=ipso-login'
+    --set-string 'signIn.providers[0].clientSecretKey=dex-client-secret'
+  )
+  helm template ipso charts/ipso -f charts/ipso/ci/values.yaml "${one[@]}" >"$out"
+  python3 charts/ipso/ci/check_render.py "$out" --provider=dex
+
+  must_not_render "signIn.publicURL is set and signIn.providers is not" --set-string signIn.publicURL=https://ipso.example.test
+  must_not_render "signIn.providers is set and signIn.publicURL is not" -f "$sign_in" --set-string signIn.publicURL=
+  must_not_render "signIn.publicURL must be an https origin" -f "$sign_in" --set-string signIn.publicURL=http://ipso.example.test
+  must_not_render "signIn.publicURL must be an https origin" -f "$sign_in" --set-string signIn.publicURL=https://ipso.example.test/app
+  must_not_render "signIn.providers[0].clientSecret is not a field of a provider" "${one[@]}" --set-string 'signIn.providers[0].clientSecret=oops'
+  must_not_render "signIn.providers[0].clientID must be a string" -f "$sign_in" --set 'signIn.providers[0].clientID=1234'
+  must_not_render "signIn.providers[0].id must be a lowercase name" "${one[@]}" --set-string 'signIn.providers[0].id=My_IdP'
+  must_not_render "signIn.providers[0].kind must be oidc or github" "${one[@]}" --set-string 'signIn.providers[0].kind=saml'
+  must_not_render "signIn.providers[0].issuer must be an https URL" "${one[@]}" --set-string 'signIn.providers[0].issuer=http://idp.example.test'
+  must_not_render "signIn.providers[0].issuer is set, and the kind github takes none" "${one[@]}" --set-string 'signIn.providers[0].kind=github'
+  must_not_render "signIn.providers[0].clientID is required" "${one[@]}" --set-string 'signIn.providers[0].clientID='
+  must_not_render "signIn.providers[0].clientSecretKey is required" "${one[@]}" --set-string 'signIn.providers[0].clientSecretKey='
+  must_not_render "signIn.providers[1].id is used twice" "${one[@]}" --set-string 'signIn.providers[1].id=dex' \
+    --set-string 'signIn.providers[1].kind=github' --set-string 'signIn.providers[1].clientID=other' \
+    --set-string 'signIn.providers[1].clientSecretKey=other'
+}
+
 lint() {
   cmp charts/ipso/files/postgres-init.sh deploy/compose/postgres-init.sh
   local pg ngx
@@ -60,6 +111,7 @@ lint() {
     -f charts/ipso/ci/values.yaml \
     -f charts/ipso/ci/bootstrap-values.yaml >"$out"
   python3 charts/ipso/ci/check_render.py "$out" --bootstrap
+  lint_sign_in
 }
 
 digest_of() {
@@ -120,6 +172,33 @@ wait_health() {
     echo "the front did not return 204 from /healthz" >&2
     cat /tmp/ipso-port-forward.log >&2 || true
     dump
+    exit 1
+  fi
+}
+
+# The api started with the sign-in values, and the front passes its routes on: the list of providers, the start with
+# a redirect URI under signIn.publicURL, and the callback, which refuses a request with no attempt cookie.
+check_sign_in() {
+  local pf providers="" start="" callback=""
+  kubectl -n ipso port-forward svc/ipso-front 18080:8080 >/tmp/ipso-port-forward.log 2>&1 &
+  pf=$!
+  for _ in $(seq 1 30); do
+    providers=$(curl -s http://127.0.0.1:18080/auth/providers || true)
+    if [[ -n "$providers" ]]; then
+      break
+    fi
+    sleep 2
+  done
+  start=$(curl -s -o /dev/null -w '%{redirect_url}' http://127.0.0.1:18080/auth/login/dex || true)
+  callback=$(curl -s http://127.0.0.1:18080/auth/callback/dex || true)
+  kill "$pf" 2>/dev/null || true
+  wait "$pf" 2>/dev/null || true
+  if [[ "$providers" != *'"id":"dex"'* ]] \
+    || [[ "$start" != https://dex.ipso.svc.cluster.local:5556/dex/auth* ]] \
+    || [[ "$start" != *redirect_uri=http%3A%2F%2Flocalhost%3A8080%2Fauth%2Fcallback%2Fdex* ]] \
+    || [[ "$callback" != *invalid_login* ]]; then
+    echo "sign-in does not work through the front" >&2
+    printf 'providers: %s\nstart: %s\ncallback: %s\n' "$providers" "$start" "$callback" >&2
     exit 1
   fi
 }
@@ -270,6 +349,7 @@ install_on_kind() {
     --from-literal=app-password="$IPSO_APP_PASSWORD" \
     --from-literal=database-url="postgres://ipso_app:${IPSO_APP_PASSWORD}@ipso-postgresql:5432/ipso?sslmode=disable" \
     --from-literal=migrate-database-url="postgres://ipso_migrate:${IPSO_MIGRATE_PASSWORD}@ipso-postgresql:5432/ipso?sslmode=disable" \
+    --from-literal=login-dex-secret="$IPSO_LOGIN_DEX_SECRET" \
     --from-file=oidc-ca.pem="$certs/ca.pem"
   kubectl -n ipso create secret generic ipso-ci-kek \
     --from-literal=tenant-kek="$IPSO_TENANT_KEK"
@@ -377,6 +457,14 @@ oidc:
   issuer: https://dex.ipso.svc.cluster.local:5556/dex
   audience: ipso-api
   caSecretKey: oidc-ca.pem
+signIn:
+  publicURL: http://localhost:8080
+  providers:
+    - id: dex
+      kind: oidc
+      issuer: https://dex.ipso.svc.cluster.local:5556/dex
+      clientID: ipso-login
+      clientSecretKey: login-dex-secret
 bootstrap:
   enabled: true
   tenantName: local
@@ -413,6 +501,7 @@ EOF
   helm upgrade ipso charts/ipso --namespace ipso -f "$values_full" --timeout 15m
   wait_rollout
   wait_health
+  check_sign_in
   got=$(goose_version | tr -d '[:space:]')
   want_head=$(migration_numbers | tail -1)
   if [[ "$got" != "$want_head" ]]; then
