@@ -2,11 +2,11 @@
 
 ## Context
 
-A person signs in to the control plane in a browser through an identity provider: Google, Microsoft, GitHub, or the provider of a self-hosted install. ipso-server is a relying party and nothing more.
+Tom starts on Monday as a backend developer in an online shop and has to read its decisions in the control plane. On Friday afternoon Kate, the platform engineer who runs it, prepares the accounts. Tom already has a company account for mail and chat.
 
 ## Problem
 
-A local password, or a tenant taken from the browser, would be a second account system. The session has to be the server's own, and the provider has to stay the only place a password lives.
+With local accounts, Kate would make one more password and send it in a chat message. When somebody leaves, Kate would have to remember to delete it here too. And the rules the company set for sign-in, such as a second factor, wouldn't apply to it.
 
 ## Before you start
 
@@ -15,6 +15,28 @@ Sign-in is on only when `IPSO_PUBLIC_URL` and `IPSO_LOGIN_PROVIDERS` are both se
 ## Solution
 
 A person signs in to the control plane in a browser through an identity provider: Google, Microsoft, GitHub, or the provider of a self-hosted install. ipso-server is a relying party and nothing more. It runs the authorization code flow with PKCE, `state`, and a nonce, then keeps a session of its own. It stores no password and no profile, so there are no local accounts. Multi-factor authentication is the provider's policy: 2-Step Verification in Google Workspace, Conditional Access in Entra ID, or the rules of your own provider.
+
+### 1. Kate: connect the company's provider
+
+Kate registers the control plane [with the provider](#register-the-application) and sets [the sign-in variables](#turn-it-on) on the api. The sign-in page now shows a link to that provider.
+
+### 2. Kate: invite Tom
+
+Kate [makes an invitation](#invite-a-person) with a name and a role. A `contributor` can read the registry and propose decisions, but can't approve them. This is the answer, from a laptop stack:
+
+```json
+{"id":"01a2cc5e-5821-7c9d-8c45-217d5cf51052","name":"Tom","role":"contributor","created_by":"00000000-0000-4000-8000-0000000000a1","created_at":"2026-12-31T13:51:04.738301Z","expires_at":"2027-01-07T13:51:04.738301Z","token":"<token>","url":"http://localhost:8080/invitation#<token>"}
+```
+
+ipso sends no email. Kate copies the link and sends it to Tom, who has seven days to use it.
+
+### 3. Tom: sign in on Monday
+
+Tom opens the link, picks the provider and signs in with the company account. That creates Tom's person and role in the control plane and uses up the invitation. From then on Tom signs in with the same account and no link.
+
+If a colleague without an invitation tries, the company account works but the control plane doesn't know it (`unknown_login`) and starts no session. A company account alone lets nobody in.
+
+### How a request is read
 
 The bearer tokens of the API and of remote MCP are unchanged. A request that carries an `Authorization` header is always a bearer call. The session cookie is read only when there is no such header, and only when sign-in is configured.
 
@@ -53,7 +75,7 @@ A sign-in becomes a session only for a login the tenant has bound to a person. `
 An admin who is a person makes an invitation with a name and one role, over the whole tenant. The web app does the same from its Invitations page ([docs/web-app.md](web-app.md#the-invitations)), and the three calls below are the ones it makes:
 
 ```sh
-curl -sS -X POST "$IPSO/v1/invitations" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Ada","role":"viewer"}'
+curl -sS -X POST "$IPSO/v1/invitations" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Tom","role":"contributor"}'
 ```
 
 The answer is 201 and holds the link in `url`, such as `https://ipso.example.com/invitation#<token>`. Send it to the person yourself: ipso sends no email, because it keeps no address. The answer is the only time the link is shown, because the database keeps the SHA-256 of the token and not the token, so a link that is lost is revoked and made again. The link is a credential until it is used. It lasts seven days, it is used once, and it belongs to this tenant.

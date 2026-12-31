@@ -2,11 +2,11 @@
 
 ## Context
 
-`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run.
+Tom, a backend developer in an online shop, needs a storage bucket for product photos today. Tom changes the Terraform and starts a run in HCP Terraform straight away, to see if it works. Kate, the platform engineer, added `ipso check plan` to the CI of that repository a month ago.
 
 ## Problem
 
-A run task that holds a database, or that evaluates an unsigned layout, would decide a plan from a policy the run can change.
+The run starts in HCP Terraform, so the check in CI never sees its plan. The bucket is public, which the shop decided against. The plan is green, Tom confirms it, and the bucket is on the internet before a pull request exists.
 
 ## Before you start
 
@@ -14,9 +14,27 @@ The service has no database and no tenant data, and one service holds one bundle
 
 ## Solution
 
+`ipso-server runtasks` is a run task for HCP Terraform and Terraform Enterprise. It reads the plan of a run, evaluates it against a signed policy bundle with the rules of `ipso check plan`, and reports the result to the run. Every run of an attached workspace passes through it, whoever starts the run.
+
 ![Run task sequence from bundle verification to the result callback and HCP enforcement](diagrams/hcp-run-task.svg)
 
-At startup, the service verifies the bundle's digest and signature. For each run, it fetches the JSON plan, evaluates it in memory against that bundle and reports `passed` or `failed` to HCP Terraform. A failed mandatory task stops the apply. A failed advisory task shows a warning and lets the apply continue.
+At startup, the service verifies the bundle's digest and signature. For each run, it fetches the JSON plan, evaluates it in memory against that bundle and reports `passed` or `failed` to HCP Terraform. A failed mandatory task stops the apply. A failed advisory task shows a warning and lets the apply continue. A run cannot change the rules it is checked against, because they come only from the signed bundle.
+
+### 1. Kate: put the decisions in a signed bundle
+
+Kate [compiles and signs](#build-the-bundle) the shop's decisions in a CI job, and [starts the service](#run-the-service) with that bundle, its digest and the public key.
+
+### 2. Kate: attach the task
+
+Kate [creates the run task](#create-the-run-task) in HCP Terraform and attaches it to the workspace at the post-plan stage, with **Mandatory** enforcement.
+
+### 3. Tom: start the run again
+
+The plan is the same. This time the task reports `failed`, and its outcome names the check and the address of the bucket. HCP Terraform doesn't offer the apply. The outcome holds no violation message, so Tom runs `ipso check plan` on the plan to read why.
+
+### 4. Tom: make the bucket private
+
+Tom changes the bucket and starts another run. The task reports `passed`, and HCP Terraform offers the apply.
 
 ### Build the bundle
 

@@ -1,6 +1,22 @@
 # LLM evals
 
-`internal/evals` scores each LLM pipeline on synthetic golden datasets and holds the score against a committed baseline. The datasets are the six suites of `internal/evals/testdata`: `pr` (decision extraction from a pull request discussion), `redteam` (prompt injection), `checks` (drafted agent-edit checks), `templates` (the choice of a built-in template for a check), `relations` (how a pending proposal relates to the decisions in force) and `advisory` (the verdict of an llm-advisory check on a pull request). Every dataset is synthetic, and `TestDatasetsAreSynthetic` fails when one holds a URL whose host, or a mailbox whose domain, is not reserved (`.example`, `.test`, `.invalid`, `example.com`). It does not read a bare hostname or an IP address, so a person who reviews a new dataset still checks for those.
+## When you need this
+
+**Situation:** Kate, the platform engineer of an online shop, wants to turn on decision proposals. Emma, a payments developer who'd review the drafts, asks how often the model gets one wrong.
+
+**Problem:** Emma tries five comments by hand, and all five look fine. That says little about the next hundred, or about a comment written to trick the model.
+
+**Solution:** The evals score each step on fixed cases. This page has the scores of the default model next to those of a small local one.
+
+**Steps:**
+
+1. Read what the suites cover, such as `pr` for the drafts and `redteam` for the tricks.
+2. Compare the `mistral` column under [Scores](#scores) with the floor of each metric.
+3. After a few weeks, read the team's own [acceptance rate](#acceptance-rate-of-proposals).
+
+## What the evals measure
+
+`internal/evals` scores each LLM pipeline on synthetic golden datasets and holds the score against a committed baseline. The datasets in `internal/evals/testdata` feed [the premise suite](#the-premise-suite) and six others: `pr` (decision extraction from a pull request discussion), `redteam` (prompt injection), `checks` (drafted agent-edit checks), `templates` (the choice of a built-in template for a check), `relations` (how a pending proposal relates to the decisions in force) and `advisory` (the verdict of an llm-advisory check on a pull request). Every dataset is synthetic, and `TestDatasetsAreSynthetic` fails when one holds a URL whose host, or a mailbox whose domain, is not reserved (`.example`, `.test`, `.invalid`, `.localhost`, `example.com`, `example.net`, `example.org`). It does not read a bare hostname or an IP address, so a person who reviews a new dataset still checks for those.
 
 ## Two routes
 
