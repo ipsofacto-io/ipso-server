@@ -3,8 +3,8 @@
 // Package telemetrystack holds the tests of the telemetry stack (deploy/telemetry, ADR-0155). ci / telemetry
 // starts the local stack with the overlay and runs them against its published ports: the api and the worker
 // of the stack send their own telemetry, and the test sends the telemetry of the two roles the stack does not
-// run, the webhooks service and the run task service, through the same package, so the four dashboards are
-// run against what the four roles send.
+// run, the webhooks service and the run task service, through the same package, so the dashboards
+// and the rules are run against what the four roles send.
 package telemetrystack
 
 import (
@@ -555,7 +555,7 @@ func TestTheStackReceivesTheTelemetryOfEveryRole(t *testing.T) {
 			uids = append(uids, d.UID)
 		}
 		sort.Strings(uids)
-		if want := []string{"ipso-api", "ipso-runtasks", "ipso-webhooks", "ipso-worker"}; strings.Join(uids, ",") != strings.Join(want, ",") {
+		if want := []string{"ipso-api", "ipso-runtasks", "ipso-slo", "ipso-webhooks", "ipso-worker"}; strings.Join(uids, ",") != strings.Join(want, ",") {
 			t.Fatalf("dashboards %v, want %v", uids, want)
 		}
 		queries := 0
@@ -581,7 +581,64 @@ func TestTheStackReceivesTheTelemetryOfEveryRole(t *testing.T) {
 			}
 		}
 		if queries < 40 {
-			t.Errorf("ran %d queries, want every query of four dashboards", queries)
+			t.Errorf("ran %d queries, want every query of the dashboards", queries)
+		}
+	})
+
+	t.Run("Prometheus loads the rules and evaluates them on what the roles send", func(t *testing.T) {
+		want := map[string]bool{}
+		for _, rule := range readRules(t) {
+			want[rule.name()] = true
+		}
+		eventually(t, "a healthy evaluation of every rule", func() bool {
+			var out struct {
+				Data struct {
+					Groups []struct {
+						Rules []struct {
+							Name      string `json:"name"`
+							Health    string `json:"health"`
+							LastError string `json:"lastError"`
+						} `json:"rules"`
+					} `json:"groups"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(get(t, prometheusURL, "/api/v1/rules", nil), &out); err != nil {
+				t.Fatal(err)
+			}
+			healthy := map[string]bool{}
+			for _, group := range out.Data.Groups {
+				for _, rule := range group.Rules {
+					if rule.Health == "err" {
+						t.Fatalf("the rule %s failed: %s", rule.Name, rule.LastError)
+					}
+					if rule.Health == "ok" {
+						healthy[rule.Name] = true
+					}
+				}
+			}
+			return len(healthy) == len(want)
+		})
+		// A rate needs two samples. The api and the worker of the stack send every few seconds, and the two roles the
+		// test plays send once, so only the objectives of the first two have a series. The test traffic calls no MCP tool.
+		if stackRuns {
+			for _, slo := range []string{"api-availability", "notification-delivery"} {
+				eventually(t, "the series of "+slo, func() bool {
+					return len(query(t, fmt.Sprintf(`ipso_slo:total:rate5m{slo=%q} and on(slo) ipso_slo:bad:rate5m`, slo))) == 1
+				})
+			}
+		}
+		// A bound that is not a bucket matches nothing, and every event would count as bad.
+		for _, rule := range readRules(t) {
+			for _, bound := range boundPattern.FindAllStringSubmatch(rule.Expr, -1) {
+				selector := fmt.Sprintf(`%s{le=%q}`, bound[1], bound[2])
+				if stackRuns && strings.HasPrefix(bound[1], "mcp_") {
+					// No tool is called on the stack, so the histogram has no series. Its bounds are those of the requests.
+					selector = fmt.Sprintf(`http_server_request_duration_seconds_bucket{le=%q}`, bound[2])
+				}
+				if len(query(t, selector)) == 0 {
+					t.Errorf("%s: no series matches %s", rule.name(), selector)
+				}
+			}
 		}
 	})
 

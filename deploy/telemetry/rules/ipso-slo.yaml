@@ -1,0 +1,176 @@
+# The service level objectives of the control plane, as rules for Prometheus or any system that loads its rule files,
+# such as Mimir. The guide is docs/telemetry.md, and ipso-slo.test.yaml tests this file with promtool.
+#
+# Each objective is two rates with the label slo: the events that count, and the events that were bad. A window of an
+# alert or of the dashboard is the sum of the bad rate over the sum of the total rate, so a busy hour weighs more than
+# a quiet one. The tenant is summed away: an objective is about the service, and the dashboards of the roles filter by
+# tenant.
+#
+# Keep the interval at one minute. The alerts multiply a sum of per-second rates by 60 to count bad events.
+groups:
+  - name: ipso-slo
+    interval: 1m
+    rules:
+      # The share of events that may be bad over 30 days. Change a target here and nowhere else.
+      - record: ipso_slo:budget:ratio
+        labels: {slo: api-availability}
+        expr: vector(0.005)
+      - record: ipso_slo:budget:ratio
+        labels: {slo: check-completion}
+        expr: vector(0.01)
+      - record: ipso_slo:budget:ratio
+        labels: {slo: mcp-latency}
+        expr: vector(0.05)
+      - record: ipso_slo:budget:ratio
+        labels: {slo: notification-delivery}
+        expr: vector(0.01)
+
+      # 99.5% of the answers of the api are not a server error. /healthz is not in the metric.
+      - record: ipso_slo:total:rate5m
+        labels: {slo: api-availability}
+        expr: sum(rate(http_server_request_duration_seconds_count{job="ipso/ipso-api"}[5m]))
+      - record: ipso_slo:bad:rate5m
+        labels: {slo: api-availability}
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code=~"5.."}[5m]))
+          or
+          0 * sum(ipso_slo:total:rate5m{slo="api-availability"})
+
+      # 99% of the checks have a result within 60 seconds of the delivery. A delivery that the service refuses with a
+      # server error starts no job, so it is counted here. Without it an outage would look like no traffic.
+      - record: ipso_slo:total:rate5m
+        labels: {slo: check-completion}
+        expr: |
+          sum(
+            rate(ipso_job_duration_seconds_count{job="ipso/ipso-webhooks",ipso_job_kind="check"}[5m])
+            or
+            rate(http_server_request_duration_seconds_count{job="ipso/ipso-webhooks",http_route="/webhooks/github",http_response_status_code=~"5.."}[5m])
+          )
+      # Bad is the total less the good events. A series for the good ones does not exist until the first of them, so a
+      # missing one counts as zero. Without that, a service that only ever failed would return nothing and never alert.
+      - record: ipso_slo:bad:rate5m
+        labels: {slo: check-completion}
+        expr: |
+          clamp_min(
+            sum(ipso_slo:total:rate5m{slo="check-completion"})
+            -
+            (
+              sum(rate(ipso_job_duration_seconds_bucket{job="ipso/ipso-webhooks",ipso_job_kind="check",ipso_job_outcome="ok",le="60"}[5m]))
+              or
+              0 * sum(ipso_slo:total:rate5m{slo="check-completion"})
+            ),
+            0
+          )
+
+      # 95% of the answered calls of decisions.applicable take less than 400 ms, which is a p95 under 400 ms. A call
+      # that ended in a JSON-RPC error is left out, because the arguments of the caller can cause it.
+      - record: ipso_slo:total:rate5m
+        labels: {slo: mcp-latency}
+        expr: sum(rate(mcp_server_operation_duration_seconds_count{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable",error_type=""}[5m]))
+      - record: ipso_slo:bad:rate5m
+        labels: {slo: mcp-latency}
+        expr: |
+          clamp_min(
+            sum(ipso_slo:total:rate5m{slo="mcp-latency"})
+            -
+            (
+              sum(rate(mcp_server_operation_duration_seconds_bucket{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable",error_type="",le="0.4"}[5m]))
+              or
+              0 * sum(ipso_slo:total:rate5m{slo="mcp-latency"})
+            ),
+            0
+          )
+
+      # 99% of the digest runs end well within 5 minutes of the moment they were due. Each attempt is one event, and a
+      # retry is due at the time of the retry.
+      - record: ipso_slo:total:rate5m
+        labels: {slo: notification-delivery}
+        expr: sum(rate(ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests"}[5m]))
+      - record: ipso_slo:bad:rate5m
+        labels: {slo: notification-delivery}
+        expr: |
+          clamp_min(
+            sum(ipso_slo:total:rate5m{slo="notification-delivery"})
+            -
+            (
+              sum(rate(ipso_job_duration_seconds_bucket{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok",le="300"}[5m]))
+              or
+              0 * sum(ipso_slo:total:rate5m{slo="notification-delivery"})
+            ),
+            0
+          )
+
+      # A burn rate of 1 spends the whole budget in 30 days. The long window shows that the spending is real, and the
+      # short one that it still goes on. The last condition keeps a few failures on a quiet install from alerting: a page
+      # needs 10 bad events in the long window and a ticket 3. It asks for half an event less, because a rate is an
+      # estimate and 3 events can add up to 2.99.
+      - alert: IpsoErrorBudgetBurn1h
+        labels: {severity: page}
+        expr: |
+          sum_over_time(ipso_slo:bad:rate5m{slo=~"api-availability|check-completion"}[1h]) / sum_over_time(ipso_slo:total:rate5m[1h])
+            > 14.4 * ipso_slo:budget:ratio
+          and
+          ipso_slo:bad:rate5m / ipso_slo:total:rate5m > 14.4 * ipso_slo:budget:ratio
+          and
+          60 * sum_over_time(ipso_slo:bad:rate5m[1h]) > 9.5
+        annotations:
+          summary: "{{ $labels.slo }} spends its error budget more than 14.4 times too fast"
+          description: "{{ $value | humanizePercentage }} of the events of the last hour were bad. At this rate the budget of 30 days is gone in about two days."
+          runbook_url: https://docs.ipsoplatform.io/reference/server/telemetry#when-an-alert-fires
+      - alert: IpsoErrorBudgetBurn6h
+        labels: {severity: page}
+        expr: |
+          sum_over_time(ipso_slo:bad:rate5m{slo=~"api-availability|check-completion"}[6h]) / sum_over_time(ipso_slo:total:rate5m[6h])
+            > 6 * ipso_slo:budget:ratio
+          and
+          sum_over_time(ipso_slo:bad:rate5m[30m]) / sum_over_time(ipso_slo:total:rate5m[30m]) > 6 * ipso_slo:budget:ratio
+          and
+          60 * sum_over_time(ipso_slo:bad:rate5m[6h]) > 9.5
+        annotations:
+          summary: "{{ $labels.slo }} spends its error budget more than 6 times too fast"
+          description: "{{ $value | humanizePercentage }} of the events of the last 6 hours were bad. At this rate the budget of 30 days is gone in 5 days."
+          runbook_url: https://docs.ipsoplatform.io/reference/server/telemetry#when-an-alert-fires
+      - alert: IpsoErrorBudgetBurn1d
+        labels: {severity: ticket}
+        expr: |
+          sum_over_time(ipso_slo:bad:rate5m[1d]) / sum_over_time(ipso_slo:total:rate5m[1d]) > 3 * ipso_slo:budget:ratio
+          and
+          sum_over_time(ipso_slo:bad:rate5m[2h]) / sum_over_time(ipso_slo:total:rate5m[2h]) > 3 * ipso_slo:budget:ratio
+          and
+          60 * sum_over_time(ipso_slo:bad:rate5m[1d]) > 2.5
+        annotations:
+          summary: "{{ $labels.slo }} spends its error budget more than 3 times too fast"
+          description: "{{ $value | humanizePercentage }} of the events of the last day were bad. At this rate the budget of 30 days is gone in 10 days."
+          runbook_url: https://docs.ipsoplatform.io/reference/server/telemetry#when-an-alert-fires
+      - alert: IpsoErrorBudgetBurn3d
+        labels: {severity: ticket}
+        expr: |
+          sum_over_time(ipso_slo:bad:rate5m[3d]) / sum_over_time(ipso_slo:total:rate5m[3d]) > ipso_slo:budget:ratio
+          and
+          sum_over_time(ipso_slo:bad:rate5m[6h]) / sum_over_time(ipso_slo:total:rate5m[6h]) > ipso_slo:budget:ratio
+          and
+          60 * sum_over_time(ipso_slo:bad:rate5m[3d]) > 2.5
+        annotations:
+          summary: "{{ $labels.slo }} is on course to miss its objective"
+          description: "{{ $value | humanizePercentage }} of the events of the last 3 days were bad. At this rate the budget of 30 days is gone before the 30 days are over."
+          runbook_url: https://docs.ipsoplatform.io/reference/server/telemetry#when-an-alert-fires
+
+      # A process that is down sends no bad event, so it spends no budget. This says that a role went silent.
+      - alert: IpsoTelemetryMissing
+        labels: {severity: ticket}
+        expr: |
+          count by (job) (
+            present_over_time(http_server_request_duration_seconds_count{job=~"ipso/.+"}[1d])
+            or
+            present_over_time(ipso_job_duration_seconds_count{job=~"ipso/.+"}[1d])
+          )
+          unless
+          count by (job) (
+            present_over_time(http_server_request_duration_seconds_count{job=~"ipso/.+"}[15m])
+            or
+            present_over_time(ipso_job_duration_seconds_count{job=~"ipso/.+"}[15m])
+          )
+        annotations:
+          summary: "{{ $labels.job }} has sent no telemetry for 15 minutes"
+          description: "The role is down, cannot reach the collector, or restarted and has had no work since. Its objectives are not measured until it sends again."
+          runbook_url: https://docs.ipsoplatform.io/reference/server/telemetry#when-an-alert-fires

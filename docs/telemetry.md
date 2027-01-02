@@ -74,11 +74,61 @@ Logs stay JSON on stderr, as before. A line written with the context of a reques
 
 ## Dashboards
 
-`deploy/telemetry/dashboards` has one Grafana dashboard for each role: `ipso-api`, `ipso-worker`, `ipso-webhooks` and `ipso-runtasks`. Import them into any Grafana that reads the metrics. Each has a data source variable and, except the run task dashboard, a tenant variable. They select a role by the `job` label, `ipso/ipso-api` and so on, which is how Prometheus names a service from its namespace and its name.
+`deploy/telemetry/dashboards` has one Grafana dashboard for each role: `ipso-api`, `ipso-worker`, `ipso-webhooks` and `ipso-runtasks`. A fifth one, `ipso-slo`, shows the [objectives](#objectives-and-alerts). Import them into any Grafana that reads the metrics. Each has a data source variable. The dashboards of the api, the worker and the webhooks service also have a tenant variable. The dashboards of the roles select a role by the `job` label, `ipso/ipso-api` and so on, which is how Prometheus names a service from its namespace and its name.
 
-The panels show the rate, the errors and the p50, p95 and p99 latency by route, status, job kind and outcome. The API and webhook dashboards also show the share of responses without a server error, the p95 latency of `decisions.applicable` and the share of check results delivered within 60 seconds. The dashboards do not define service objectives or alerts.
+The panels show the rate, the errors and the p50, p95 and p99 latency by route, status, job kind and outcome. The API and webhook dashboards also show the share of responses without a server error, the p95 latency of `decisions.applicable` and the share of check results delivered within 60 seconds.
 
 A dot on a latency panel is an exemplar. To follow it to the trace, set `exemplarTraceIdDestinations` of the Prometheus data source to the Tempo data source.
+
+## Objectives and alerts
+
+`deploy/telemetry/rules/ipso-slo.yaml` holds four service level objectives and the alerts on them, as Prometheus rules. An objective is a share of events that has to be good over 30 days. The rest is the error budget: with an objective of 99.5%, one event in 200 may be bad.
+
+| Objective | Target | A bad event |
+| --- | --- | --- |
+| `api-availability` | 99.5% | An answer of the api with a 5xx status. `/healthz` is not counted |
+| `check-completion` | 99% | A check with no successful result within 60 seconds of its delivery, or a delivery that the webhooks service refuses with a 5xx |
+| `mcp-latency` | 95% | A call of `decisions.applicable` answered in more than 400 ms, so the objective is a p95 under 400 ms. A call that ends in a JSON-RPC error is not counted |
+| `notification-delivery` | 99% | An attempt to send the hourly chat digest that fails, or ends more than 5 minutes after the digest was due |
+
+These are the targets of ipso for its own service. To use another one on your install, change its `ipso_slo:budget:ratio` in the file: the alerts and the dashboard read it from there.
+
+### Load the rules
+
+1. Copy `ipso-slo.yaml` to your Prometheus and name it under `rule_files`. Mimir and other systems that take Prometheus rule files load the same file.
+2. Import the dashboard `ipso-slo`.
+3. In Alertmanager, send the alerts with `severity: page` to whoever is on call, and those with `severity: ticket` to your issue tracker. The file configures no receiver.
+
+Prometheus keeps 15 days of data by default. The alerts need 3 days, and the 30-day panels of the dashboard need `--storage.tsdb.retention.time=30d` or more.
+
+### When an alert fires
+
+An alert on a budget needs two windows over the same limit: the long one shows that the loss is real, and the short one that it still goes on. So it ends soon after the problem does. Its `slo` label names the objective.
+
+| Alert | Severity | Fires when |
+| --- | --- | --- |
+| `IpsoErrorBudgetBurn1h` | `page` | The last hour spent the budget 14.4 times too fast, with 10 or more bad events |
+| `IpsoErrorBudgetBurn6h` | `page` | The last 6 hours spent it 6 times too fast, with 10 or more bad events |
+| `IpsoErrorBudgetBurn1d` | `ticket` | The last day spent it 3 times too fast, with 3 or more bad events |
+| `IpsoErrorBudgetBurn3d` | `ticket` | The last 3 days spent it faster than the objective allows, with 3 or more bad events |
+| `IpsoTelemetryMissing` | `ticket` | A role that sent telemetry in the last day has sent none for 15 minutes |
+
+Only `api-availability` and `check-completion` page. Start with the objective in the label:
+
+- **`api-availability`:** on the dashboard `ipso-api`, find the route and the status of the errors, then search the [logs](#logs) for that time.
+- **`check-completion`:** on `ipso-webhooks`, look at the outcome of the `check` jobs. Many with `timeout` or a long duration point to GitHub or to a full queue. A 503 on `/webhooks/github` means that a delivery was refused, and GitHub can redeliver it.
+- **`mcp-latency`:** on `ipso-api`, compare the latency of `decisions.applicable` with that of the other routes. If all are slow, look at the database.
+- **`notification-delivery`:** on `ipso-worker`, look at the `chat_digests` jobs, then at the log of the worker. A chat service that refuses the message fails the job. What was not sent stays for the next run.
+
+For `IpsoTelemetryMissing`, check that the process runs and that it reaches the collector. A role that restarted and has had no work since sends nothing either.
+
+### What the objectives do not see
+
+- A process that is down sends no bad event, so an outage of the whole api spends no budget. Watch `/healthz` from outside as well.
+- The objectives add up all tenants. To look at one tenant, use the dashboard of the role.
+- A notice waits for the next hourly digest, and that wait is not counted. A failed attempt counts as bad even if a later one sends the digest, and the later one is timed from the moment it was scheduled for. An install that sends no chat digests runs the job with nothing to do, and it counts as good.
+- A tool that fails over MCP answers with HTTP 200 and `isError`. Its time counts for `mcp-latency`, and no objective counts it as a failure.
+- The first failure after a restart can be missed, because Prometheus needs an earlier value to see an increase.
 
 ## Try it on a laptop
 
@@ -91,14 +141,14 @@ The overlay adds one container with a Collector, Prometheus, Tempo, Loki and Gra
 
 ## Tests
 
-`go test ./...` checks that every dashboard query uses only metrics the code sends and labels from the list above, and that no label could name a person. With the overlay running, this runs the whole path:
+`go test ./...` checks that every dashboard query uses only metrics the code sends and labels from the list above, and that no label could name a person. It checks the same of the rules, and that they hold the targets in the table above. `promtool test rules` runs `deploy/telemetry/rules/ipso-slo.test.yaml`, which says for a healthy service and for each kind of failure which alerts fire. With the overlay running, this runs the whole path:
 
 ```sh
 set -a; . ./.env.example; set +a
 IPSO_TELEMETRY_STACK=1 go test -tags telemetry -count=1 -v ./deploy/telemetry
 ```
 
-It reads the series of the api and the worker of the stack from Prometheus, an exemplar of each role and its trace from Tempo, and the four dashboards from Grafana, and runs every query of every panel. The stack runs no webhooks service and no run task service, so the test sends their telemetry through the same package. Without `IPSO_TELEMETRY_STACK` it does that for all four roles.
+It reads the series of the api and the worker of the stack from Prometheus, an exemplar of each role and its trace from Tempo, and the dashboards from Grafana, runs every query of every panel, and checks that Prometheus evaluates every rule. The stack runs no webhooks service and no run task service, so the test sends their telemetry through the same package. Without `IPSO_TELEMETRY_STACK` it does that for all four roles.
 
 ## Not covered
 

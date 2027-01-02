@@ -3,7 +3,7 @@
 #   docker compose -f compose.yaml -f deploy/telemetry/compose.yaml up --build
 #
 # It starts one container with an OpenTelemetry Collector, Prometheus, Tempo, Loki and Grafana, and points the api
-# and the worker at it. The four dashboards of this directory are provisioned. It is a tool for a laptop and for
+# and the worker at it. The dashboards and the rules of this directory are loaded. It is a tool for a laptop and for
 # ci / telemetry: it is not in the chart and not in the air-gapped bundle, and nothing in it protects real data.
 # Every port is on the loopback address, and the data is in memory, so `down` removes it.
 #
@@ -24,6 +24,8 @@ services:
     volumes:
       - ./deploy/telemetry/provisioning/ipso-dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/ipso.yaml:ro
       - ./deploy/telemetry/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/ipso:ro
+      - ./deploy/telemetry/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ./deploy/telemetry/rules:/otel-lgtm/ipso-rules:ro
     tmpfs:
       # Every component writes under /data, Tempo also under /var/tempo, and the entrypoint changes what Grafana
       # ships under its data directory.

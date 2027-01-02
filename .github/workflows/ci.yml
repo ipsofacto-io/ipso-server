@@ -322,6 +322,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The image of the stack has the promtool of the Prometheus that loads the rules.
+      - name: Test the alert rules
+        run: |
+          set -euo pipefail
+          promtool() {
+            ${COMPOSE} run --rm --no-deps --entrypoint /otel-lgtm/prometheus/promtool lgtm "$@"
+          }
+          promtool check rules /otel-lgtm/ipso-rules/ipso-slo.yaml
+          promtool test rules /otel-lgtm/ipso-rules/ipso-slo.test.yaml
       - name: Start the stack with telemetry
         run: ${COMPOSE} up --build --detach
       - name: Wait for the api and Grafana

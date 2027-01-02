@@ -74,13 +74,16 @@ func readDashboards(t *testing.T) map[string]dashboard {
 	return out
 }
 
-func TestThereIsOneDashboardForEachRole(t *testing.T) {
+// sloDashboard shows the objectives. It reads what the rules record and not the metrics of a role.
+const sloDashboard = "ipso-slo"
+
+func TestThereIsOneDashboardForEachRoleAndOneForTheObjectives(t *testing.T) {
 	var got []string
 	for uid := range readDashboards(t) {
 		got = append(got, uid)
 	}
 	sort.Strings(got)
-	if want := "ipso-api ipso-runtasks ipso-webhooks ipso-worker"; strings.Join(got, " ") != want {
+	if want := "ipso-api ipso-runtasks ipso-slo ipso-webhooks ipso-worker"; strings.Join(got, " ") != want {
 		t.Fatalf("dashboards %v, want %s", got, want)
 	}
 }
@@ -117,12 +120,21 @@ func labelsOf(expr, legend string) []string {
 	return labels
 }
 
-func TestDashboardsUseOnlyWhatTheCodeSends(t *testing.T) {
+// sentLabels are the labels a series of the code can have in Prometheus.
+func sentLabels() map[string]bool {
 	allowed := map[string]bool{"job": true, "le": true}
 	for _, k := range telemetry.AllowedKeys {
 		allowed[strings.ReplaceAll(string(k), ".", "_")] = true
 	}
+	return allowed
+}
+
+func TestDashboardsUseOnlyWhatTheCodeSends(t *testing.T) {
+	allowed := sentLabels()
 	for uid, d := range readDashboards(t) {
+		if uid == sloDashboard {
+			continue
+		}
 		vars := map[string]bool{}
 		for _, v := range d.Templating.List {
 			vars[v.Name] = true

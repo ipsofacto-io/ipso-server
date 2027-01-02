@@ -1,0 +1,294 @@
+# Unit tests of ipso-slo.yaml. ci / telemetry runs them with the promtool of the image of the telemetry stack:
+#
+#   promtool test rules ipso-slo.test.yaml
+#
+# A series is written as start+step x repetitions, one sample a minute. ALERTS is the series Prometheus keeps of what
+# fires, so one query says that an alert fires and that no other does.
+rule_files: [ipso-slo.yaml]
+evaluation_interval: 1m
+
+tests:
+  - name: a healthy service fires nothing and has its whole budget
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_route="/v1/decisions",http_response_status_code="200"}'
+        values: 0+60x1500
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-webhooks",ipso_job_kind="check",ipso_job_outcome="ok"}'
+        values: 0+2x1500
+      - series: 'ipso_job_duration_seconds_bucket{job="ipso/ipso-webhooks",ipso_job_kind="check",ipso_job_outcome="ok",le="60"}'
+        values: 0+2x1500
+      - series: 'mcp_server_operation_duration_seconds_count{job="ipso/ipso-api",mcp_method_name="tools/call",gen_ai_tool_name="decisions.applicable"}'
+        values: 0+5x1500
+      - series: 'mcp_server_operation_duration_seconds_bucket{job="ipso/ipso-api",mcp_method_name="tools/call",gen_ai_tool_name="decisions.applicable",le="0.4"}'
+        values: 0+5x1500
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok"}'
+        values: 1x59 2x59 3x59 4x59 5x59 6x59 7x59 8x59 9x59 10x59 11x59 12x59 13x59 14x59 15x59 16x59 17x59 18x59 19x59 20x59 21x59 22x59 23x59 24x59 25x59
+      - series: 'ipso_job_duration_seconds_bucket{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok",le="300"}'
+        values: 1x59 2x59 3x59 4x59 5x59 6x59 7x59 8x59 9x59 10x59 11x59 12x59 13x59 14x59 15x59 16x59 17x59 18x59 19x59 20x59 21x59 22x59 23x59 24x59 25x59
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 1d
+        exp_samples: []
+      - expr: sum_over_time(ipso_slo:bad:rate5m[1d]) / sum_over_time(ipso_slo:total:rate5m[1d])
+        eval_time: 1d
+        exp_samples:
+          - {labels: '{slo="api-availability"}', value: 0}
+          - {labels: '{slo="check-completion"}', value: 0}
+          - {labels: '{slo="mcp-latency"}', value: 0}
+          - {labels: '{slo="notification-delivery"}', value: 0}
+      - expr: ipso_slo:budget:ratio
+        eval_time: 1d
+        exp_samples:
+          - {labels: 'ipso_slo:budget:ratio{slo="api-availability"}', value: 0.005}
+          - {labels: 'ipso_slo:budget:ratio{slo="check-completion"}', value: 0.01}
+          - {labels: 'ipso_slo:budget:ratio{slo="mcp-latency"}', value: 0.05}
+          - {labels: 'ipso_slo:budget:ratio{slo="notification-delivery"}', value: 0.01}
+
+  - name: a service with no traffic fires nothing
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="200"}'
+        values: 7x1500
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="500"}'
+        values: 3x1500
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 1d
+        exp_samples: []
+
+  # 10% of the answers fail for an hour after a good day: 20 times the budget in the last hour, and under every other
+  # threshold over the longer windows.
+  - name: the api fails fast, and the alert ends with the failure
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="200"}'
+        values: 0+90x1620
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="500"}'
+        values: 0x1440 10+10x59 600x120
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 25h
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1h",alertstate="firing",severity="page",slo="api-availability"}', value: 1}
+      - expr: ALERTS
+        eval_time: 25h10m
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: IpsoErrorBudgetBurn1h
+        exp_alerts:
+          - exp_labels: {severity: page, slo: api-availability}
+            exp_annotations:
+              summary: api-availability spends its error budget more than 14.4 times too fast
+              description: 9.699% of the events of the last hour were bad. At this rate the budget of 30 days is gone in about two days.
+              runbook_url: https://docs.ipsoplatform.io/reference/server/telemetry#when-an-alert-fires
+
+  # 4% for 6 hours after a good day and a half: 8 times the budget over 6 hours, and 2 times over a day.
+  - name: the api fails steadily for hours
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="200"}'
+        values: 0+96x2520
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="503"}'
+        values: 0x2160 4+4x359
+    promql_expr_test:
+      - expr: ALERTS{alertname!="IpsoErrorBudgetBurn3d"}
+        eval_time: 42h
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn6h",alertstate="firing",severity="page",slo="api-availability"}', value: 1}
+
+  # 2% is 4 times the budget, so it opens both tickets and pages no one.
+  - name: the api fails slowly for a day
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="200"}'
+        values: 0+98x1500
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="500"}'
+        values: 0+2x1500
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 1d
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1d",alertstate="firing",severity="ticket",slo="api-availability"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn3d",alertstate="firing",severity="ticket",slo="api-availability"}', value: 1}
+
+  # 1% is twice the budget. 0.4% is inside it.
+  - name: the api is just over its objective for three days
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="200"}'
+        values: 0+99x4400
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="500"}'
+        values: 0+1x4400
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 3d
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn3d",alertstate="firing",severity="ticket",slo="api-availability"}', value: 1}
+  - name: the api is just inside its objective for three days
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="200"}'
+        values: 0+996x4400
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="500"}'
+        values: 0+4x4400
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 3d
+        exp_samples: []
+
+  # No check has ever succeeded, so there is no series with the outcome ok.
+  - name: every check fails and no good series exists
+    interval: 1m
+    input_series:
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-webhooks",ipso_job_kind="check",ipso_job_outcome="error"}'
+        values: 0+1x120
+      - series: 'ipso_job_duration_seconds_bucket{job="ipso/ipso-webhooks",ipso_job_kind="check",ipso_job_outcome="error",le="60"}'
+        values: 0+1x120
+    promql_expr_test: &every_alert_of_checks
+      - expr: ALERTS
+        eval_time: 2h
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1h",alertstate="firing",severity="page",slo="check-completion"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn6h",alertstate="firing",severity="page",slo="check-completion"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1d",alertstate="firing",severity="ticket",slo="check-completion"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn3d",alertstate="firing",severity="ticket",slo="check-completion"}', value: 1}
+  - name: every check succeeds and takes more than a minute
+    interval: 1m
+    input_series:
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-webhooks",ipso_job_kind="check",ipso_job_outcome="ok"}'
+        values: 0+1x120
+      - series: 'ipso_job_duration_seconds_bucket{job="ipso/ipso-webhooks",ipso_job_kind="check",ipso_job_outcome="ok",le="60"}'
+        values: 0x120
+    promql_expr_test: *every_alert_of_checks
+  - name: every delivery is refused with a server error, so no check starts
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-webhooks",http_route="/webhooks/github",http_response_status_code="503"}'
+        values: 0+1x120
+    promql_expr_test: *every_alert_of_checks
+  - name: a refused delivery that is not a server error, and other jobs that fail, are not bad checks
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-webhooks",http_route="/webhooks/github",http_response_status_code="401"}'
+        values: 0+5x120
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-webhooks",ipso_job_kind="advisory_pr",ipso_job_outcome="error"}'
+        values: 0+5x120
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 2h
+        exp_samples: []
+
+  # Nine failures and nothing else is all of the events, and still too few for a page. Two are too few for a ticket.
+  - name: a few failures on a quiet install open a ticket and page no one
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="500"}'
+        values: 1x10 2+1x8 10x40
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 20m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1d",alertstate="firing",severity="ticket",slo="api-availability"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn3d",alertstate="firing",severity="ticket",slo="api-availability"}', value: 1}
+  - name: two failures on a quiet install fire nothing
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="500"}'
+        values: 1x10 2 3x40
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 20m
+        exp_samples: []
+
+  - name: slow MCP calls open tickets and never page
+    interval: 1m
+    input_series:
+      - series: 'mcp_server_operation_duration_seconds_count{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable"}'
+        values: 0+10x1500
+      - series: 'mcp_server_operation_duration_seconds_bucket{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable",le="0.4"}'
+        values: 0x1500
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 1d
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1d",alertstate="firing",severity="ticket",slo="mcp-latency"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn3d",alertstate="firing",severity="ticket",slo="mcp-latency"}', value: 1}
+  - name: MCP calls inside the objective, failed calls and other tools fire nothing
+    interval: 1m
+    input_series:
+      - series: 'mcp_server_operation_duration_seconds_count{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable"}'
+        values: 0+100x1500
+      - series: 'mcp_server_operation_duration_seconds_bucket{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable",le="0.4"}'
+        values: 0+96x1500
+      - series: 'mcp_server_operation_duration_seconds_count{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable",error_type="rpc_error"}'
+        values: 0+50x1500
+      - series: 'mcp_server_operation_duration_seconds_count{job="ipso/ipso-api",gen_ai_tool_name="checks.evaluate"}'
+        values: 0+50x1500
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 1d
+        exp_samples: []
+
+  # A digest runs every hour and has three attempts. The first hour gives each series a value to count from.
+  - name: a digest run that fails every attempt opens a ticket
+    interval: 1m
+    input_series:
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok"}'
+        values: 1x59 2x59 3x120
+      - series: 'ipso_job_duration_seconds_bucket{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok",le="300"}'
+        values: 1x59 2x59 3x120
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="error"}'
+        values: 1x179 4x60
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 3h10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1d",alertstate="firing",severity="ticket",slo="notification-delivery"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn3d",alertstate="firing",severity="ticket",slo="notification-delivery"}', value: 1}
+  - name: a digest attempt that fails once fires nothing
+    interval: 1m
+    input_series:
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok"}'
+        values: 1x59 2x59 3x59 4x60
+      - series: 'ipso_job_duration_seconds_bucket{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok",le="300"}'
+        values: 1x59 2x59 3x59 4x60
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="error"}'
+        values: 1x179 2x60
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 3h10m
+        exp_samples: []
+  - name: three digests that end more than five minutes late open a ticket
+    interval: 1m
+    input_series:
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok"}'
+        values: 1x59 2x59 3x59 4x60
+      - series: 'ipso_job_duration_seconds_bucket{job="ipso/ipso-worker",ipso_job_kind="chat_digests",ipso_job_outcome="ok",le="300"}'
+        values: 1x239
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 3h10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn1d",alertstate="firing",severity="ticket",slo="notification-delivery"}', value: 1}
+          - {labels: 'ALERTS{alertname="IpsoErrorBudgetBurn3d",alertstate="firing",severity="ticket",slo="notification-delivery"}', value: 1}
+
+  # The worker stops after half an hour and the api goes on. A day later the worker is forgotten.
+  - name: a role that goes silent opens a ticket
+    interval: 1m
+    input_series:
+      - series: 'ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="premise_sweep",ipso_job_outcome="ok"}'
+        values: 1x30
+      - series: 'http_server_request_duration_seconds_count{job="ipso/ipso-api",http_response_status_code="200"}'
+        values: 0+1x1600
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 44m
+        exp_samples: []
+      - expr: ALERTS
+        eval_time: 46m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="IpsoTelemetryMissing",alertstate="firing",job="ipso/ipso-worker",severity="ticket"}', value: 1}
+      - expr: ALERTS
+        eval_time: 25h
+        exp_samples: []
