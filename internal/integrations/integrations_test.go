@@ -19,6 +19,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -294,13 +295,17 @@ func newTestService(t *testing.T, app *App, logs io.Writer, onMerged func(contex
 		logs = io.Discard
 	}
 	return NewService(Config{
-		App:           app,
-		WebhookSecret: []byte(testSecret),
-		Logger:        slog.New(slog.NewTextHandler(logs, nil)),
-		Tenants:       ownedBy(map[int64]uuid.UUID{42: testTenant}),
-		OnMerged:      onMerged,
+		App:               app,
+		WebhookSecret:     []byte(testSecret),
+		Logger:            slog.New(slog.NewTextHandler(logs, nil)),
+		Tenants:           ownedBy(map[int64]uuid.UUID{42: testTenant}),
+		ExtractionEnabled: extracts,
+		OnMerged:          onMerged,
 	})
 }
+
+// extracts is the opt-in of a tenant that turned decision extraction on.
+func extracts(context.Context, uuid.UUID) (bool, error) { return true, nil }
 
 func sign(body []byte) string {
 	mac := hmac.New(sha256.New, []byte(testSecret))
@@ -637,6 +642,62 @@ func TestMergedJobsHaveTheirOwnQueue(t *testing.T) {
 	}
 	if len(s.merged) != 1 || len(s.queue) != 1 {
 		t.Fatalf("a check run queued %d merged and %d check jobs, want 1 and 1", len(s.merged), len(s.queue))
+	}
+}
+
+// The opt-in of the tenant comes before GitHub is asked for anything (ADR-0222): a tenant that did not turn
+// extraction on mints no token, and no comment of its pull request is read.
+func TestATenantThatDidNotOptInHasNothingReadOnAMerge(t *testing.T) {
+	failed := errors.New("the policy read failed")
+	for name, tc := range map[string]struct {
+		enabled   bool
+		err       error
+		hooks     int
+		delivered int // jobs a second delivery of the same id queues
+	}{
+		"off":               {false, nil, 0, 1},
+		"on":                {true, nil, 1, 0},
+		"cannot be read":    {false, failed, 0, 1},
+		"on and unreadable": {true, failed, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake, app := newFakeGitHub(t)
+			hooks := 0
+			var asked []uuid.UUID
+			s := newTestService(t, app, nil, func(context.Context, MergedPullRequest) error { hooks++; return nil })
+			s.cfg.ExtractionEnabled = func(_ context.Context, tenant uuid.UUID) (bool, error) {
+				asked = append(asked, tenant)
+				return tc.enabled, tc.err
+			}
+			if code := deliver(t, s, "pull_request", "m-1", prEvent("closed")); code != http.StatusAccepted {
+				t.Fatalf("status %d", code)
+			}
+			drain(s)
+			if hooks != tc.hooks || len(fake.minted) != tc.hooks || len(fake.requests) != tc.hooks {
+				t.Fatalf("hook ran %d times, %d tokens, requests %v, want %d of each", hooks, len(fake.minted), fake.requests, tc.hooks)
+			}
+			if !slices.Equal(asked, []uuid.UUID{testTenant}) {
+				t.Fatalf("asked for %v, want the tenant of the mapping once", asked)
+			}
+			// A job that read nothing is not remembered, so a redelivery is worked once extraction is on.
+			if code := deliver(t, s, "pull_request", "m-1", prEvent("closed")); code != http.StatusAccepted || len(s.merged) != tc.delivered {
+				t.Fatalf("redelivery: status %d, queued %d, want %d", code, len(s.merged), tc.delivered)
+			}
+		})
+	}
+}
+
+// A service that cannot ask for the opt-in reads nothing, whatever hook it has.
+func TestAMergeStartsNothingWithoutTheOptInLookup(t *testing.T) {
+	fake, app := newFakeGitHub(t)
+	s := newTestService(t, app, nil, func(context.Context, MergedPullRequest) error { t.Error("the hook ran"); return nil })
+	s.cfg.ExtractionEnabled = nil
+	if code := deliver(t, s, "pull_request", "m-1", prEvent("closed")); code != http.StatusAccepted || len(s.merged) != 0 {
+		t.Fatalf("status %d, queued %d", code, len(s.merged))
+	}
+	drain(s)
+	if len(fake.minted) != 0 {
+		t.Fatalf("minted %v", fake.minted)
 	}
 }
 

@@ -4,7 +4,7 @@
 // answered once, and a review reason is cleared once.
 // `respond` takes the state of its writes as an argument, so a test starts from nothing and `npm run fixtures`
 // keeps one state for as long as it runs. The role policy is not played here: every person may write.
-import type { Decision, HumanProposal, PremiseHost, Waiver } from '../src/api/types.ts';
+import type { Decision, HumanProposal, LLMPolicy, PremiseHost, Waiver } from '../src/api/types.ts';
 import { advisoryVerdicts, agentProposals, checkProposals, decisionHealthOf, decisions, humanProposals, ids, premiseHostRows, premiseReasons, proposals, scopes, verdicts, waivers } from './data.ts';
 
 export interface FixtureRequest {
@@ -30,6 +30,8 @@ export interface FixtureState {
   /** The decision and repository of each baseline a person recorded: there is one for each pair. */
   baselined: Set<string>;
   sequence: number;
+  /** What the tenant lets a model do. Every setting is off until a person changes it. */
+  policy: LLMPolicy;
   /** The one export the tenant holds, as the stand-in makes it. */
   held: FixtureExport | null;
   /** The ids of the review reasons a person cleared. A cleared reason leaves the list. */
@@ -61,7 +63,7 @@ export interface FixtureExport {
 }
 
 export function newFixtureState(): FixtureState {
-  return { answered: new Set(), decisions: [], waivers: [], superseded: new Set([ids.legacyFtp]), terms: new Set(), baselined: new Set(), sequence: 1000, held: null, cleared: new Set(), hosts: [], invitations: [], humanProposals: [] };
+  return { answered: new Set(), decisions: [], waivers: [], superseded: new Set([ids.legacyFtp]), terms: new Set(), baselined: new Set(), sequence: 1000, policy: { allow_authoring_assist: false, allow_check_eval: false, allow_agent_proposal_relations: false, allow_decision_extraction: false, advisory_repositories: [] }, held: null, cleared: new Set(), hosts: [], invitations: [], humanProposals: [] };
 }
 
 export interface FixtureReply {
@@ -501,6 +503,25 @@ function write(request: FixtureRequest, path: string, now: Date, state: FixtureS
   return error(404, 'not found');
 }
 
+/** A switch left out is off and a list left out is empty, as the control plane reads the request. */
+function replacePolicy(request: FixtureRequest, now: Date, state: FixtureState): FixtureReply {
+  const switches = ['allow_authoring_assist', 'allow_check_eval', 'allow_agent_proposal_relations', 'allow_decision_extraction'] as const;
+  const parsed = parse(request, [...switches, 'advisory_repositories']);
+  if (!parsed.ok) return parsed.reply;
+  const repositories = parsed.fields.advisory_repositories ?? [];
+  if (!Array.isArray(repositories) || switches.some((name) => !['boolean', 'undefined'].includes(typeof parsed.fields[name]))) return error(400, 'invalid query');
+  const [assist, evaluate, relations, extraction] = switches.map((name) => parsed.fields[name] === true) as [boolean, boolean, boolean, boolean];
+  state.policy = {
+    allow_authoring_assist: assist,
+    allow_check_eval: evaluate,
+    allow_agent_proposal_relations: relations,
+    allow_decision_extraction: extraction,
+    advisory_repositories: repositories as string[],
+    updated_at: now.toISOString(),
+  };
+  return json(200, state.policy);
+}
+
 export function respond(request: FixtureRequest, now: Date = new Date(), state: FixtureState = newFixtureState()): FixtureReply {
   const url = new URL(request.url, 'http://fixtures.invalid');
   const path = url.pathname;
@@ -559,6 +580,7 @@ export function respond(request: FixtureRequest, now: Date = new Date(), state: 
   if (!signedIn) return error(401, 'unauthorized', { 'WWW-Authenticate': 'Bearer realm="ipso"' });
   if (request.method === 'POST') return write(request, path, now, state);
   if (request.method === 'DELETE') return remove(path, now, state);
+  if (request.method === 'PUT' && path === '/v1/llm-policy') return replacePolicy(request, now, state);
   if (request.method !== 'GET') return error(404, 'not found');
   const everyDecision = [...decisions, ...state.decisions];
 
@@ -648,6 +670,7 @@ export function respond(request: FixtureRequest, now: Date = new Date(), state: 
   if (path === '/v1/premise-reasons') {
     return allow(...PAGED) ?? json(200, { premise_reasons: page(premiseReasons(now).filter((reason) => !state.cleared.has(reason.id)), query) });
   }
+  if (path === '/v1/llm-policy') return allow() ?? json(200, state.policy);
   if (path === '/v1/premise-hosts') return allow(...PAGED) ?? json(200, { premise_hosts: page(latestHosts([...premiseHostRows, ...state.hosts]), query) });
   if (path === '/v1/verdicts') {
     const refused = allow('repo', 'decision', 'known', ...PAGED);

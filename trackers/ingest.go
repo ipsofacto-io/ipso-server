@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ipsofacto-io/ipso-server/internal/integrations"
+	"github.com/ipsofacto-io/ipso-server/internal/llmgw"
 	"github.com/ipsofacto-io/ipso-server/internal/proposals"
 )
 
@@ -29,6 +31,8 @@ type CompleteFunc func(ctx context.Context, system, user string, maxTokens int) 
 // Ingest writes a pending proposal for a labeled decision ticket and sets the link status.
 // A ticket status never approves a proposal. An answer the schema refuses stores nothing.
 // Text that is already stored for this external id is not sent again.
+// A tenant that did not opt in to decision extraction sends no text, and its link statuses still move
+// (ADR-0222). When the opt-in cannot be read, nothing is sent and nothing is written.
 func Ingest(ctx context.Context, db *sql.DB, tenant uuid.UUID, ticket Ticket, complete CompleteFunc) error {
 	if db == nil || tenant == uuid.Nil || !KnownConnector(ticket.Connector) || !plainText(ticket.ExternalID, 200) || !AllowedURL(ticket.Connector, ticket.URL) {
 		return ErrInvalid
@@ -37,7 +41,14 @@ func Ingest(ctx context.Context, db *sql.DB, tenant uuid.UUID, ticket Ticket, co
 		return ErrInvalid
 	}
 	var found []proposals.Proposal
-	if ticket.Labeled && complete != nil {
+	extract := ticket.Labeled && complete != nil
+	if extract {
+		var err error
+		if extract, err = llmgw.ExtractsDecisions(ctx, db, tenant); err != nil {
+			return err
+		}
+	}
+	if extract {
 		known, err := knownDigests(ctx, db, tenant, ticket.Connector, ticket.ExternalID)
 		if err != nil {
 			return err
@@ -52,7 +63,8 @@ func Ingest(ctx context.Context, db *sql.DB, tenant uuid.UUID, ticket Ticket, co
 			_, ok := known[digest]
 			return ok
 		})
-		if err != nil && !errors.Is(err, proposals.ErrAnswer) {
+		// An opt-out while the model was asked is like one before it: nothing is stored, and the status still moves.
+		if err != nil && !errors.Is(err, proposals.ErrAnswer) && !errors.Is(err, integrations.ErrNotOptedIn) {
 			return err
 		}
 		if err == nil && len(extracted) > 0 {

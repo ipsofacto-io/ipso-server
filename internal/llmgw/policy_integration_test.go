@@ -13,6 +13,50 @@ import (
 
 var tenantB = uuid.MustParse("00000000-0000-4000-8000-00000000000b")
 
+// Decision extraction is off for a tenant with no row and for a row written before the setting existed, and the
+// answer of one tenant is not the answer of another (ADR-0222).
+func TestExtractsDecisionsIsOffUntilTheTenantTurnsItOn(t *testing.T) {
+	ledger, admin := newLedger(t)
+	db := ledger.DB
+	ctx := t.Context()
+	want := func(step string, tenant uuid.UUID, want bool) {
+		t.Helper()
+		if on, err := ExtractsDecisions(ctx, db, tenant); err != nil || on != want {
+			t.Fatalf("%s: %v, %v, want %v", step, on, err, want)
+		}
+	}
+	want("no policy row", tenantA, false)
+	for _, tenant := range []string{tenantA.String(), tenantB.String()} {
+		if _, err := admin.ExecContext(ctx, `INSERT INTO tenancy.tenant (tenant_id, name) VALUES ($1, 'synthetic tenant')`, tenant); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pgtest.Exec(ctx, db, tenant, `INSERT INTO llm.tenant_policy (tenant_id, allow_authoring_assist, allow_check_eval) VALUES ($1, true, true)`, tenant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("a row that does not name it", tenantA, false)
+	set := func(policy TenantPolicy) {
+		t.Helper()
+		if err := pgtest.WithTenant(ctx, db, tenantA.String(), func(tx *sql.Tx) error {
+			stored, err := SetTenantPolicy(ctx, tx, tenantA, policy)
+			if err == nil && stored.AllowDecisionExtraction != policy.AllowDecisionExtraction {
+				t.Errorf("stored %+v, want %+v", stored, policy)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(TenantPolicy{AllowDecisionExtraction: true})
+	want("turned on", tenantA, true)
+	want("another tenant", tenantB, false)
+	set(TenantPolicy{})
+	want("turned off", tenantA, false)
+	if on, err := ExtractsDecisions(ctx, nil, tenantA); err == nil || on {
+		t.Fatalf("no database: %v, %v", on, err)
+	}
+}
+
 // The list of repositories is the only switch of llm-advisory checks (ADR-0174): a tenant with no row, an
 // empty list, or another tenant's list opts nothing in.
 func TestAdvisesRepositoryReadsTheTenantsList(t *testing.T) {

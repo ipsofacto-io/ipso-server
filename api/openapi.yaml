@@ -2130,7 +2130,7 @@ paths:
     get:
       operationId: get_llm_policy
       tags: [verification]
-      summary: Read the tenant opt-in policy for LLM authoring assist, engine llm evaluation, agent proposal relations, and llm-advisory checks on pull requests.
+      summary: Read the tenant opt-in policy for LLM authoring assist, engine llm evaluation, agent proposal relations, decision extraction, and llm-advisory checks on pull requests.
       responses:
         '200':
           description: The tenant LLM policy.
@@ -2153,7 +2153,7 @@ paths:
     put:
       operationId: set_llm_policy
       tags: [verification]
-      summary: Update the tenant opt-in policy for LLM authoring assist, engine llm evaluation, agent proposal relations, and llm-advisory checks on pull requests.
+      summary: Update the tenant opt-in policy for LLM authoring assist, engine llm evaluation, agent proposal relations, decision extraction, and llm-advisory checks on pull requests.
       requestBody:
         required: true
         content:
@@ -4353,6 +4353,9 @@ components:
         allow_agent_proposal_relations:
           type: boolean
           description: Compare each new agent proposal with the decisions in force through the LLM gateway and show the hint in the inbox. Off when left out of a request; every response carries it.
+        allow_decision_extraction:
+          type: boolean
+          description: Read the discussion of merged pull requests and labeled tracker tickets, and send the text that reads like a decision through the LLM gateway to write pending proposals. Off for every tenant until an admin turns it on. Off when left out of a request; every response carries it.
         advisory_repositories:
           type: array
           maxItems: 100

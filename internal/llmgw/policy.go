@@ -24,13 +24,14 @@ const MaxAdvisoryRepositories = 100
 var advisoryRepository = regexp.MustCompile(`^[a-z0-9_.-]{1,39}/[a-z0-9_.-]{1,100}$`)
 
 // TenantPolicy records per-tenant opt-in switches for authoring assistance, engine: llm evaluation, the
-// relation annotation of agent proposals (ADR-0172), and the repositories whose pull requests send diff
-// hunks for llm-advisory checks (ADR-0174). AdvisoryRepositories is never nil, so a response always holds
-// a list.
+// relation annotation of agent proposals (ADR-0172), the extraction of decisions from merged pull requests
+// and tracker tickets (ADR-0222), and the repositories whose pull requests send diff hunks for llm-advisory
+// checks (ADR-0174). AdvisoryRepositories is never nil, so a response always holds a list.
 type TenantPolicy struct {
 	AllowAuthoringAssist        bool      `json:"allow_authoring_assist"`
 	AllowCheckEval              bool      `json:"allow_check_eval"`
 	AllowAgentProposalRelations bool      `json:"allow_agent_proposal_relations"`
+	AllowDecisionExtraction     bool      `json:"allow_decision_extraction"`
 	AdvisoryRepositories        []string  `json:"advisory_repositories"`
 	UpdatedAt                   time.Time `json:"updated_at,omitzero"`
 }
@@ -64,6 +65,13 @@ func AdvisesRepository(ctx context.Context, db *sql.DB, tenant uuid.UUID, repo s
 	return slices.Contains(pol.AdvisoryRepositories, strings.ToLower(repo)), nil
 }
 
+// ExtractsDecisions reports whether the tenant opted in to decision extraction from merged pull requests and
+// tracker tickets (ADR-0222). A missing policy row opts in to nothing.
+func ExtractsDecisions(ctx context.Context, db *sql.DB, tenant uuid.UUID) (bool, error) {
+	pol, err := GetTenantPolicy(ctx, db, tenant)
+	return pol.AllowDecisionExtraction, err
+}
+
 // GetTenantPolicy reads the tenant's LLM opt-in settings, each false when unset.
 func GetTenantPolicy(ctx context.Context, db *sql.DB, tenant uuid.UUID) (TenantPolicy, error) {
 	if db == nil || tenant == uuid.Nil {
@@ -80,9 +88,9 @@ func GetTenantPolicy(ctx context.Context, db *sql.DB, tenant uuid.UUID) (TenantP
 	var out TenantPolicy
 	var repos []byte
 	err = tx.QueryRowContext(ctx, `
-		SELECT allow_authoring_assist, allow_check_eval, allow_agent_proposal_relations, to_jsonb(advisory_repositories), updated_at
+		SELECT allow_authoring_assist, allow_check_eval, allow_agent_proposal_relations, allow_decision_extraction, to_jsonb(advisory_repositories), updated_at
 		FROM llm.tenant_policy
-		WHERE tenant_id = ipso.current_tenant()`).Scan(&out.AllowAuthoringAssist, &out.AllowCheckEval, &out.AllowAgentProposalRelations, &repos, &out.UpdatedAt)
+		WHERE tenant_id = ipso.current_tenant()`).Scan(&out.AllowAuthoringAssist, &out.AllowCheckEval, &out.AllowAgentProposalRelations, &out.AllowDecisionExtraction, &repos, &out.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TenantPolicy{AdvisoryRepositories: []string{}}, nil
 	}
@@ -122,17 +130,18 @@ func SetTenantPolicy(ctx context.Context, tx *sql.Tx, tenant uuid.UUID, policy T
 	var stored []byte
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO llm.tenant_policy
-			(tenant_id, allow_authoring_assist, allow_check_eval, allow_agent_proposal_relations, advisory_repositories, updated_at)
-		VALUES ($1, $2, $3, $4, $5::text[], clock_timestamp())
+			(tenant_id, allow_authoring_assist, allow_check_eval, allow_agent_proposal_relations, allow_decision_extraction, advisory_repositories, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6::text[], clock_timestamp())
 		ON CONFLICT (tenant_id) DO UPDATE
 		SET allow_authoring_assist = EXCLUDED.allow_authoring_assist,
 		    allow_check_eval = EXCLUDED.allow_check_eval,
 		    allow_agent_proposal_relations = EXCLUDED.allow_agent_proposal_relations,
+		    allow_decision_extraction = EXCLUDED.allow_decision_extraction,
 		    advisory_repositories = EXCLUDED.advisory_repositories,
 		    updated_at = clock_timestamp()
-		RETURNING allow_authoring_assist, allow_check_eval, allow_agent_proposal_relations, to_jsonb(advisory_repositories), updated_at`,
-		tenant, policy.AllowAuthoringAssist, policy.AllowCheckEval, policy.AllowAgentProposalRelations, repos).
-		Scan(&out.AllowAuthoringAssist, &out.AllowCheckEval, &out.AllowAgentProposalRelations, &stored, &out.UpdatedAt)
+		RETURNING allow_authoring_assist, allow_check_eval, allow_agent_proposal_relations, allow_decision_extraction, to_jsonb(advisory_repositories), updated_at`,
+		tenant, policy.AllowAuthoringAssist, policy.AllowCheckEval, policy.AllowAgentProposalRelations, policy.AllowDecisionExtraction, repos).
+		Scan(&out.AllowAuthoringAssist, &out.AllowCheckEval, &out.AllowAgentProposalRelations, &out.AllowDecisionExtraction, &stored, &out.UpdatedAt)
 	if err != nil {
 		return TenantPolicy{}, err
 	}

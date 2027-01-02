@@ -16,7 +16,7 @@
 
 ## What the web app is
 
-The web app is the browser view of the control plane: the registry, the review queues, the waivers and the audit questions, and the actions a person takes on them: approve or reject a draft or a drafted check, record a waiver, record a supersession, clear a premise review reason. An admin also changes the premise allowlist, starts and downloads the export of the tenant, and invites people. It is a React, Vite and TypeScript single-page app in [web/](../web), built into the `ipso-server` binary and served by the `api` role.
+The web app is the browser view of the control plane: the registry, the review queues, the waivers and the audit questions, and the actions a person takes on them: approve or reject a draft or a drafted check, record a waiver, record a supersession, clear a premise review reason. An admin also turns decision extraction on or off, changes the premise allowlist, starts and downloads the export of the tenant, and invites people. It is a React, Vite and TypeScript single-page app in [web/](../web), built into the `ipso-server` binary and served by the `api` role.
 
 ## What it shows
 
@@ -34,6 +34,7 @@ The web app is the browser view of the control plane: the registry, the review q
 | `/export` | The export of the tenant, for an admin: a field for one age public key, the state of the export (pending, running, ready, failed) and its expiry, and the download of the archive once it is ready. A person without the role reads the refusal and no form. |
 | `/invitations` | The invitations of the tenant, for an admin who is a person: a form for a name and one role, the link of the new invitation shown once with a way to copy it, the open invitations without a token, and Revoke. A person without the role reads the refusal and no form. |
 | `/audit` | Five audit queries cover which decisions applied, what changed, what applied at merge time, which decisions superseded others and which waivers expire soon. The fields are in the address, so an answer can be shared. The merge question takes the merge commit and shows the verdicts that CI runs stored for it, read as on the decision page. A commit that no stored run names reads as unknown, never as clean. |
+| `/extraction` | Whether ipso reads merged pull requests and tickets of the tenant to propose decisions: on or off, when the model settings last changed, and what is sent when it is on. Every role can read it. |
 | `/signin` | The sign-in. Any call the server refuses with 401 ends here. |
 | `/invitation` | The page an invitation link opens. It takes no session. It reads the token from the fragment of the link, removes it from the address at once, lists the providers, and posts the token to the server when the person picks one, which answers where to send the browser. It says in words that an invitation was used, withdrawn or has expired, and that the server asks to wait. A link with no whole token asks for the link again. |
 
@@ -50,6 +51,7 @@ Each action requires a browser session and a role that covers the scopes shown b
 | Approve or reject a drafted check | A card of the inbox | `POST /v1/decisions/{decisionID}/check-proposals/{id}/approval` | Approver or decision owner, over every scope of the decision the check is for, for either outcome |
 | Clear a premise review reason | A card of `/premises` | `POST /v1/decisions/{decisionID}/premises/{premiseID}/clearance` with `{}` | Decision owner, over every scope of the decision |
 | Allow or withdraw a host | `/premises` | `POST /v1/premise-hosts` with `{"host":...,"allowed":...}` | Admin |
+| Turn decision extraction on or off | `/extraction` | `PUT /v1/llm-policy` with the whole policy | Admin who is a person |
 | Record a waiver | `/waivers/new` | `POST /v1/waivers` | Approver or decision owner over the scope of the waiver |
 | Record a supersession | `/supersessions/new` | `POST /v1/supersessions`, then `POST /v1/decisions/{id}/grandfather-period` for the new decision | Decision owner over every scope of both decisions |
 | Record a baseline | `/baselines/new` | `POST /v1/decisions/{decisionID}/baselines` | Decision owner over every scope of the decision |
@@ -65,6 +67,8 @@ A baseline is recorded from the decision, one repository at a time, with the fil
 A drafted check has no form, because the answer is an outcome and writes no decision: each outcome is one confirmation and one request, and the confirmation says that the answer is recorded once. An approved check reaches a repository only when someone runs `ipso deliver` there, with the answer of `GET /v1/accepted-checks`, and a rejected rule is not drafted again for the same version of the decision.
 
 The premises page reads `GET /v1/premise-reasons` and `GET /v1/premise-hosts`, which every role may read, so the menu always has the entry. A reason is shown with the fail that opened it as the evaluation stored it, and the observed value came from a public URL, so it is shown as text and never as markup. A clearance is one confirmation and one request, and it records that an owner looked: it does not change the decision, and a later fail opens a new reason. An allow and a withdraw are one request each with no confirmation, because each undoes the other, and a withdrawn host stays listed so it can be allowed again. The field checks a host the way the server does (a DNS name in lowercase ASCII, in punycode when it is not, never an address) before it sends, and the form and the host actions are shown only when the read of the allowlist was not refused.
+
+The decision extraction page reads `GET /v1/llm-policy`, which every role may read, so a person who comments on pull requests can see whether the comments are read. Turning it on asks for a confirmation that says what will be sent. `PUT /v1/llm-policy` replaces the whole policy, so the page reads it again right before the write and sends the other settings back as they are. If two admins save in the same moment, the last one wins. The page changes no other setting of the policy. See [github-app.md](github-app.md#turn-extraction-on-for-a-tenant).
 
 Every action sends only the body. The tenant, the principal and the approver come from the session cookie, and a key for any of them is a 400.
 

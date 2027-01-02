@@ -64,7 +64,7 @@ func Process(ctx context.Context, db *sql.DB, complete CompleteFunc, relate Sche
 // discussion with the client the service limited to that one pull request, then runs Process through the
 // gateway for the tenant the installation mapping gave. The same client asks GitHub who can write to the
 // repository (ADR-0104). The tenant charged and written is that one and no other, and a hook with no tenant
-// reads nothing. The log holds counts, never a comment, an answer, or a person (ADR-0012).
+// reads nothing. The service calls it only for a tenant that opted in (ADR-0222). The log holds counts, never a comment, an answer, or a person (ADR-0012).
 func OnMerged(db *sql.DB, gateway *llmgw.Gateway, log *slog.Logger) func(context.Context, integrations.MergedPullRequest) error {
 	return func(ctx context.Context, pr integrations.MergedPullRequest) error {
 		if pr.Tenant == uuid.Nil {
@@ -74,7 +74,7 @@ func OnMerged(db *sql.DB, gateway *llmgw.Gateway, log *slog.Logger) func(context
 		if err != nil {
 			return err
 		}
-		created, stats, err := Process(ctx, db, gateway.For(pr.Tenant), SchemaCompleteFunc(gateway.ForSchema(pr.Tenant)), pr.Client.CanWrite, pr.Tenant, pr.Repo, pr.Number, comments)
+		created, stats, err := processOptedIn(ctx, db, gateway, pr.Client.CanWrite, pr.Tenant, pr.Repo, pr.Number, comments)
 		if err != nil {
 			return err
 		}
@@ -84,6 +84,37 @@ func OnMerged(db *sql.DB, gateway *llmgw.Gateway, log *slog.Logger) func(context
 			"annotated", stats.Related.Annotated, "unrelated", stats.Related.Unrelated, "annotation_failed", stats.Related.Failed)
 		return nil
 	}
+}
+
+// OptedIn returns the check that the gateway asks before each route it sends an extraction to. It answers
+// integrations.ErrNotOptedIn once the tenant has extraction off, and the error when the opt-in cannot be read
+// (ADR-0222).
+func OptedIn(db *sql.DB, tenant uuid.UUID) func(context.Context) error {
+	return func(ctx context.Context) error {
+		enabled, err := llmgw.ExtractsDecisions(ctx, db, tenant)
+		if err == nil && !enabled {
+			err = integrations.ErrNotOptedIn
+		}
+		return err
+	}
+}
+
+// processOptedIn runs Process through the gateway for a tenant that opted in to extraction. The job read the
+// opt-in before it read the discussion, which can take many requests, so it is read again here and before each
+// route the gateway tries, the relation hints included: a tenant that turned extraction off meanwhile sends
+// nothing more. It gets integrations.ErrNotOptedIn when that stopped the extraction itself (ADR-0222).
+func processOptedIn(ctx context.Context, db *sql.DB, gateway *llmgw.Gateway, canWrite WriteAccess, tenant uuid.UUID, repo string, number int, comments []integrations.Comment) (int, Stats, error) {
+	optedIn := OptedIn(db, tenant)
+	if err := optedIn(ctx); err != nil {
+		return 0, Stats{}, err
+	}
+	relate := func(ctx context.Context, system, user string, maxTokens int, schema json.RawMessage) (Completion, error) {
+		return gateway.Complete(ctx, llmgw.Request{Tenant: tenant, System: system, User: user, MaxTokens: maxTokens, Schema: schema, Allowed: optedIn})
+	}
+	extract := func(ctx context.Context, system, user string, maxTokens int) (Completion, error) {
+		return relate(ctx, system, user, maxTokens, nil)
+	}
+	return Process(ctx, db, extract, relate, canWrite, tenant, repo, number, comments)
 }
 
 // knownDecisions returns the titles of the decisions in force for the repository, as the registry

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/ipsofacto-io/ipso-server/internal/authn"
 	"github.com/ipsofacto-io/ipso-server/internal/identity"
+	"github.com/ipsofacto-io/ipso-server/internal/llmgw"
 	"github.com/ipsofacto-io/ipso-server/internal/pgtest"
 	"github.com/ipsofacto-io/ipso-server/internal/registry"
 )
@@ -88,6 +90,10 @@ const (
 	stateCheckUnanswered = "tenant A holds a drafted check that nobody answered, and the session belongs to an approver"
 	stateCheckAnswered   = "tenant A holds a drafted check that was answered, and the session belongs to an approver"
 )
+
+// The state of the decision extraction page (IPSO-180, ADR-0222). It sets the whole policy of tenant A, so what an
+// earlier interaction wrote is gone. The session is the admin's: only an admin who is a person changes the policy.
+const stateExtractionOff = "tenant A has not turned decision extraction on, and the session belongs to an admin"
 
 // The states of the export (IPSO-152, ADR-0115). Each one clears the exports of tenant A first, because the
 // cooldown and the one-at-a-time rule of the API read them, and then seeds what it names. The session is the
@@ -565,6 +571,13 @@ func TestPactProviderIpsoServer(t *testing.T) {
 			stateNoExport:      seeds(personA, noExport),
 			statePendingExport: seeds(personA, exportOf(false)),
 			stateReadyExport:   seeds(personA, exportOf(true)),
+
+			stateExtractionOff: seeds(personA, func(ctx context.Context, _ int64) (models.ProviderStateResponse, error) {
+				return nil, pgtest.WithTenant(ctx, f.db, tenantA.String(), func(tx *sql.Tx) error {
+					_, err := llmgw.SetTenantPolicy(ctx, tx, tenantA, llmgw.TenantPolicy{AllowCheckEval: true, AdvisoryRepositories: []string{"acme/api"}})
+					return err
+				})
+			}),
 
 			stateNoInvitation:    seeds(personA, invitations(0)),
 			stateOneInvitation:   seeds(personA, invitations(1)),

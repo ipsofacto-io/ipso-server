@@ -30,6 +30,7 @@ import type {
   InvitationPage,
   InvitationRequest,
   InvitationStart,
+  LLMPolicy,
   PendingTenants,
   RoleBinding,
   RoleBindingPage,
@@ -132,6 +133,10 @@ export function makeCalls(api: Api) {
       api.postJSON<Clearance>(`/v1/decisions/${encodeURIComponent(decisionID)}/premises/${encodeURIComponent(premiseID)}/clearance`, request, signal),
     /** Appends a row to the allowlist: allowed true allows a host, false withdraws it. Only an admin may (ADR-0109). */
     allowPremiseHost: (request: PremiseHostRequest, signal?: AbortSignal) => api.postJSON<PremiseHost>('/v1/premise-hosts', request, signal),
+    /** What the tenant lets a model do, every setting off when none was made. Every role may read it. */
+    llmPolicy: (signal?: AbortSignal) => api.getJSON<LLMPolicy>('/v1/llm-policy', {}, signal),
+    /** Replaces the whole policy, so the request holds every setting. Only an admin who is a person may (ADR-0222). */
+    setLLMPolicy: (request: LLMPolicy, signal?: AbortSignal) => api.putJSON<LLMPolicy>('/v1/llm-policy', request, signal),
     /** The export the tenant holds, 404 when there is none. Only an admin who is a person may ask (ADR-0115). */
     currentExport: (signal?: AbortSignal) => api.getJSON<Export>('/v1/exports/current', {}, signal),
     startExport: (request: ExportRequest, signal?: AbortSignal) => api.postJSON<Export>('/v1/exports', request, signal),

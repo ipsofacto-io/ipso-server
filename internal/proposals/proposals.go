@@ -3,7 +3,8 @@
 // write to the repository is read (ADR-0104). LLM output is advisory, so nothing here can approve a
 // proposal (ADR-0005),
 // and the database refuses any status but pending. ipso-server webhooks calls OnMerged when an LLM
-// gateway is configured (ADR-0103), and the control plane API serves the inbox.
+// gateway is configured (ADR-0103) and the tenant opted in to extraction (ADR-0222), and the control plane API
+// serves the inbox.
 package proposals
 
 import (

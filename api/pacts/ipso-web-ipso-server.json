@@ -136,6 +136,72 @@
       "type": "Synchronous/HTTP"
     },
     {
+      "description": "a request by a viewer to turn decision extraction on",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the session belongs to a viewer of tenant A"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "advisory_repositories": [
+              "acme/api"
+            ],
+            "allow_agent_proposal_relations": false,
+            "allow_authoring_assist": false,
+            "allow_check_eval": true,
+            "allow_decision_extraction": true
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "Content-Type": [
+            "application/json"
+          ],
+          "Cookie": [
+            "__Host-ipso-session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Cookie": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^__Host-ipso-session=[A-Za-z0-9_-]{43}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/llm-policy"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "error": "forbidden"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "status": 403
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
       "description": "a request for an audit answer from a viewer",
       "pending": false,
       "providerStates": [
@@ -2482,6 +2548,76 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a request for the model policy of the tenant",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "tenant A has not turned decision extraction on, and the session belongs to an admin"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "Cookie": [
+            "__Host-ipso-session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Cookie": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^__Host-ipso-session=[A-Za-z0-9_-]{43}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/v1/llm-policy"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "advisory_repositories": [
+              "acme/api"
+            ],
+            "allow_agent_proposal_relations": false,
+            "allow_authoring_assist": false,
+            "allow_check_eval": true,
+            "allow_decision_extraction": false,
+            "updated_at": "2026-11-01T00:00:00Z"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.updated_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
                 }
               ]
             }
@@ -9035,6 +9171,92 @@
           ]
         },
         "status": 409
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a request to turn decision extraction on",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "tenant A has not turned decision extraction on, and the session belongs to an admin"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "advisory_repositories": [
+              "acme/api"
+            ],
+            "allow_agent_proposal_relations": false,
+            "allow_authoring_assist": false,
+            "allow_check_eval": true,
+            "allow_decision_extraction": true
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "Content-Type": [
+            "application/json"
+          ],
+          "Cookie": [
+            "__Host-ipso-session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Cookie": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^__Host-ipso-session=[A-Za-z0-9_-]{43}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/llm-policy"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "advisory_repositories": [
+              "acme/api"
+            ],
+            "allow_agent_proposal_relations": false,
+            "allow_authoring_assist": false,
+            "allow_check_eval": true,
+            "allow_decision_extraction": true,
+            "updated_at": "2026-11-01T00:00:00Z"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.updated_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
       },
       "type": "Synchronous/HTTP"
     },

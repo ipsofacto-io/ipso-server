@@ -44,13 +44,16 @@ var (
 
 // Request is one call. System and User are redacted before any route sees them. Schema, when set,
 // is the JSON schema a chat route is asked to answer with instead of any JSON object. Converse
-// has no such switch, so the caller still checks the answer.
+// has no such switch, so the caller still checks the answer. Allowed, when set, is asked right before each
+// route, because a slow route can use up minutes before the next one is tried. Its error ends the call with
+// nothing more sent (ADR-0222).
 type Request struct {
 	Tenant    uuid.UUID
 	System    string
 	User      string
 	MaxTokens int
 	Schema    json.RawMessage
+	Allowed   func(ctx context.Context) error
 }
 
 // Completion is one answer.
@@ -150,6 +153,12 @@ func (g *Gateway) Complete(ctx context.Context, req Request) (Completion, error)
 	}
 
 	for _, route := range p.routes {
+		if req.Allowed != nil {
+			if err := req.Allowed(ctx); err != nil {
+				settle(0)
+				return Completion{}, err
+			}
+		}
 		started := g.now()
 		answer, err := g.call(ctx, route, system, user, maxTokens, req.Schema)
 		elapsed := g.now().Sub(started).Milliseconds()

@@ -89,14 +89,18 @@ ipso-server webhooks
 | `IPSO_GITHUB_APP_PRIVATE_KEY` | The private key as PEM, PKCS#1 or PKCS#8 |
 | `IPSO_GITHUB_WEBHOOK_SECRET` | The webhook secret, at least 32 bytes |
 | `IPSO_LISTEN_ADDR` | Listen address, `:8080` by default |
-| `IPSO_GATEWAY_CONFIG` | Optional. The path of the LLM gateway configuration, a JSON file. When it is set, a merged pull request is turned into decision proposals, and the open pull requests of the repositories a tenant opted in get llm-advisory checks. Without it no discussion or diff is read and no model is called. The service stops at start when the file is wrong or a route's key is missing |
+| `IPSO_GATEWAY_CONFIG` | Optional. The path of the LLM gateway configuration, a JSON file. When it is set, a merged pull request of a tenant that [turned decision extraction on](#turn-on-decision-proposals) is turned into decision proposals, and the open pull requests of the repositories a tenant opted in get llm-advisory checks. Without it no discussion or diff is read and no model is called. The service stops at start when the file is wrong or a route's key is missing |
 | `IPSO_LLM_<NAME>` | The key of one route, named by the `key_env` of that route in the file. The file holds no key |
 
 The listener speaks plain HTTP, so put TLS and a rate limit in front of it. `GET /healthz` answers 204. It says nothing about GitHub.
 
 ### Turn on decision proposals
 
-A merged pull request can leave pending decision proposals in the inbox of its tenant. Set `IPSO_GATEWAY_CONFIG` to a file like this one, and the key of each route in the variable it names:
+A merged pull request can leave pending decision proposals in the inbox of its tenant. It takes two people: the operator gives the service a model, and an admin of the tenant turns extraction on. With only one of the two, no comment is read and no model is called.
+
+#### Give the service a model
+
+Set `IPSO_GATEWAY_CONFIG` to a file like this one, and the key of each route in the variable it names:
 
 ```json
 {
@@ -109,6 +113,22 @@ A merged pull request can leave pending decision proposals in the inbox of its t
 ```
 
 The routes you list must be EU-resident, and a tenant can bring its own under `tenants`. The service needs the migrations applied, because the gateway keeps each tenant's monthly budget in `llm.usage`. The webhooks process then holds the keys of your routes, calls them from the internet-facing process, and writes `proposals.proposal` and `llm.usage` as the application role.
+
+#### Turn extraction on for a tenant
+
+Extraction sends what people wrote to a model, so it is off for every tenant until an admin of that tenant turns it on. Tell the people whose comments it reads first. The admin opens **Compliance**, then **Decision extraction** in the web app, or sets `allow_decision_extraction` with `PUT /v1/llm-policy` on the api role. That call replaces the whole policy, so send every field that `GET /v1/llm-policy` returned except `updated_at`. A request that leaves the field out turns extraction off. A coding agent can never change it, every role can read it, and each change is in the [action log](audit-log.md) with the person who made it.
+
+The setting covers merged pull requests and the tickets that a connected tracker labels as decisions. It does not cover llm-advisory checks, drafted checks or prompt premises, which have their own rules. When it is off:
+
+- A merged pull request mints no token, and none of its comments is read or sent.
+- A labeled ticket is not sent. The status of a ticket already linked to a decision still updates.
+- The proposals already in the inbox stay there for review.
+
+The service reads the setting when a pull request merges and again right before each request to a model, a fallback route included, so once it is off, a job that is already running sends nothing more. If the setting cannot be read, nothing is sent.
+
+> **Upgrading:** earlier versions extracted for every tenant once `IPSO_GATEWAY_CONFIG` was set. After the migration, extraction stops for all tenants until an admin of each one turns it on. A pull request merged in the meantime is not read later by itself. To read it, redeliver its `pull_request` event from the App's advanced settings.
+
+#### What happens when a pull request merges
 
 When a pull request merges, the service reads its body, conversation comments, review summaries, and review comments with a token limited to `pull_requests:read` and `metadata:read` for that repository. Only the comments of owners, members, and collaborators that read as a decision, hold no injection marker, and link to this pull request go to the model, with secrets and email addresses redacted. Each valid answer becomes a proposal that can only be pending, with the link of the comment it came from. A person reviews it in the inbox (`GET /v1/proposals` on the api role), and nothing here approves one.
 
@@ -141,7 +161,7 @@ The job runs on one worker of its own, apart from the check runs and the merged 
 | `pull_request` opened, synchronize, reopened | One check run on the head commit, over the files of the pull request. With `IPSO_GATEWAY_CONFIG` set and the repository opted in, the llm-advisory checks of the head commit too |
 | `pull_request` ready_for_review, with `IPSO_GATEWAY_CONFIG` set and the repository opted in | The llm-advisory checks of the head commit |
 | `push` to the default branch | One check run on the new commit, over the files since the previous commit |
-| `pull_request` closed and merged, with `IPSO_GATEWAY_CONFIG` set | The discussion is read and turned into pending proposals for the tenant of the installation |
+| `pull_request` closed and merged, with `IPSO_GATEWAY_CONFIG` set and decision extraction turned on by the tenant | The discussion is read and turned into pending proposals for the tenant of the installation |
 | `installation` deleted | The service asks GitHub, as the App, whether the installation is gone, and if it is, removes its binding before it answers |
 | Anything else | Answered with 202, no work |
 

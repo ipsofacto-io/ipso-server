@@ -16,6 +16,7 @@ import {
 import { DecisionDetailView } from './views/DecisionDetail';
 import { DecisionsView } from './views/Decisions';
 import { ExportView } from './views/Export';
+import { ExtractionView } from './views/Extraction';
 import { InboxView } from './views/Inbox';
 import { InvitationView } from './views/Invitation';
 import { InvitationsView } from './views/Invitations';
@@ -64,6 +65,7 @@ export function AppRoutes() {
         <Route path="audit/merges" element={<AuditMergesView />} />
         <Route path="audit/supersessions" element={<AuditSupersessionsView />} />
         <Route path="audit/waivers" element={<AuditWaiversView />} />
+        <Route path="extraction" element={<ExtractionView />} />
         <Route path="signin" element={<SignInView />} />
         <Route path="signin/tenant" element={<ChooseTenantView />} />
         <Route path="invitation" element={<InvitationView />} />

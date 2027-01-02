@@ -135,12 +135,13 @@ func (h *authoringHandlers) getLLMPolicy(w http.ResponseWriter, r *http.Request)
 }
 
 // llmPolicyRequest replaces the policy: a switch left out is off, and a list left out is empty.
-// allow_agent_proposal_relations and advisory_repositories are optional, so a client written before ADR-0172
-// or ADR-0174 keeps working and turns them off.
+// allow_agent_proposal_relations, allow_decision_extraction and advisory_repositories are optional, so a client
+// written before ADR-0172, ADR-0222 or ADR-0174 keeps working and turns them off.
 type llmPolicyRequest struct {
 	AllowAuthoringAssist        bool     `json:"allow_authoring_assist"`
 	AllowCheckEval              bool     `json:"allow_check_eval"`
 	AllowAgentProposalRelations bool     `json:"allow_agent_proposal_relations"`
+	AllowDecisionExtraction     bool     `json:"allow_decision_extraction"`
 	AdvisoryRepositories        []string `json:"advisory_repositories"`
 }
 
@@ -160,6 +161,7 @@ func (h *authoringHandlers) setLLMPolicy(w http.ResponseWriter, r *http.Request)
 			AllowAuthoringAssist:        req.AllowAuthoringAssist,
 			AllowCheckEval:              req.AllowCheckEval,
 			AllowAgentProposalRelations: req.AllowAgentProposalRelations,
+			AllowDecisionExtraction:     req.AllowDecisionExtraction,
 			AdvisoryRepositories:        repos,
 		})
 		if err != nil {
@@ -168,8 +170,8 @@ func (h *authoringHandlers) setLLMPolicy(w http.ResponseWriter, r *http.Request)
 		// The entry names the list by its count and digest, so the log shows when it changed without
 		// copying every repository name into it.
 		digest := sha256.Sum256([]byte(strings.Join(pol.AdvisoryRepositories, "\n")))
-		return fmt.Sprintf("llm_policy assist=%v eval=%v agent_relations=%v advisory_repositories=%d sha256=%x",
-			pol.AllowAuthoringAssist, pol.AllowCheckEval, pol.AllowAgentProposalRelations,
+		return fmt.Sprintf("llm_policy assist=%v eval=%v agent_relations=%v extraction=%v advisory_repositories=%d sha256=%x",
+			pol.AllowAuthoringAssist, pol.AllowCheckEval, pol.AllowAgentProposalRelations, pol.AllowDecisionExtraction,
 			len(pol.AdvisoryRepositories), digest), pol, nil
 	})
 }

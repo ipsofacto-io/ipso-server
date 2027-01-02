@@ -582,3 +582,22 @@ describe('the tenant choice routes of the fixtures server (ADR-0171)', () => {
     expect(respond({ method: 'DELETE', url: '/auth/tenants', cookie: choiceCookie }, NOW, newFixtureState()).status).toBe(204);
   });
 });
+
+describe('the model policy', () => {
+  const call = (method: string, body?: unknown, state = newFixtureState(), cookie = `${SESSION_COOKIE}=1`) =>
+    respond({ method, url: '/v1/llm-policy', cookie, ...(body === undefined ? {} : { contentType: 'application/json', body: JSON.stringify(body) }) }, NOW, state);
+
+  it('starts with every setting off, and a write replaces all of it', () => {
+    const state = newFixtureState();
+    expect(call('GET', undefined, state).body).toMatchObject({ allow_decision_extraction: false, advisory_repositories: [] });
+    expect(call('PUT', { allow_decision_extraction: true, allow_check_eval: true }, state)).toMatchObject({ status: 200, body: { allow_decision_extraction: true } });
+    expect(call('PUT', { allow_check_eval: true }, state).body).toMatchObject({ allow_decision_extraction: false, allow_check_eval: true });
+    expect(call('GET', undefined, state).body).toMatchObject({ allow_decision_extraction: false, allow_check_eval: true });
+  });
+
+  it('refuses a key the route does not list, a value that is no switch, and a call with no session', () => {
+    expect(call('PUT', { updated_at: '2026-11-07T12:00:00Z' }).status).toBe(400);
+    expect(call('PUT', { allow_decision_extraction: 'yes' }).status).toBe(400);
+    expect(call('PUT', { allow_decision_extraction: true }, newFixtureState(), '').status).toBe(401);
+  });
+});

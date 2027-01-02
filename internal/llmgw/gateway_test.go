@@ -375,6 +375,29 @@ func TestFailoverOnAnOutage(t *testing.T) {
 	}
 }
 
+// A caller can take its permission back while a route is failing, so it is asked again before the next one.
+func TestAllowedIsAskedBeforeEveryRoute(t *testing.T) {
+	refused := errors.New("turned off")
+	for _, tc := range []struct{ allowed, sent int }{{0, 0}, {1, 1}, {2, 2}} {
+		p := &provider{responses: []*http.Response{reply(503, `{}`), reply(200, converseOK)}}
+		g, ledger := newGateway(t, only("mistral", "bedrock-eu"), p)
+		asked := 0
+		_, err := g.Complete(t.Context(), Request{Tenant: tenantA, System: "s", User: "u", Allowed: func(context.Context) error {
+			asked++
+			if asked > tc.allowed {
+				return refused
+			}
+			return nil
+		}})
+		if len(p.requests) != tc.sent || errors.Is(err, refused) != (tc.allowed < 2) {
+			t.Fatalf("allowed %d times: err %v after %d requests", tc.allowed, err, len(p.requests))
+		}
+		if tc.allowed < 2 && ledger.tokens[tenantA] != 0 {
+			t.Fatalf("a refused call left %d tokens charged", ledger.tokens[tenantA])
+		}
+	}
+}
+
 func TestNoFailoverOnARejectedRequest(t *testing.T) {
 	p := &provider{responses: []*http.Response{reply(400, `{"error":"echo of the prompt"}`), reply(200, converseOK)}}
 	g, ledger := newGateway(t, only("mistral", "bedrock-eu"), p)

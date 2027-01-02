@@ -64,13 +64,14 @@ func advisoryService(t *testing.T, app *App, logs io.Writer, hooks *advisoryHook
 		logs = io.Discard
 	}
 	return NewService(Config{
-		App:             app,
-		WebhookSecret:   []byte(testSecret),
-		Logger:          slog.New(slog.NewTextHandler(logs, nil)),
-		Tenants:         ownedBy(map[int64]uuid.UUID{42: testTenant}),
-		OnMerged:        onMerged,
-		AdvisoryEnabled: hooks.advisoryEnabled,
-		OnPullRequest:   hooks.onPullRequest,
+		App:               app,
+		WebhookSecret:     []byte(testSecret),
+		Logger:            slog.New(slog.NewTextHandler(logs, nil)),
+		Tenants:           ownedBy(map[int64]uuid.UUID{42: testTenant}),
+		ExtractionEnabled: extracts,
+		OnMerged:          onMerged,
+		AdvisoryEnabled:   hooks.advisoryEnabled,
+		OnPullRequest:     hooks.onPullRequest,
 	})
 }
 

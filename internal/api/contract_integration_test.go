@@ -302,7 +302,7 @@ func TestEveryOperationMatchesTheDocument(t *testing.T) {
 			}
 		}},
 		{"get_llm_policy", http.MethodGet, "/v1/llm-policy", nil, func(t *testing.T, a map[string]any) {
-			if a["allow_check_eval"] != true {
+			if a["allow_check_eval"] != true || a["allow_decision_extraction"] != false {
 				t.Errorf("%v", a)
 			}
 			if repos, ok := a["advisory_repositories"].([]any); !ok || len(repos) != 0 {

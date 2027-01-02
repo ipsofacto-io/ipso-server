@@ -292,7 +292,8 @@ installation that no tenant owns starts nothing. Bind an installation first with
 ipso-server tenant bind-installation. When an account uninstalls the App and GitHub confirms that the
 installation is gone, the binding is removed. When ` + gatewayConfigEnv + ` names the configuration file of the LLM
 gateway, a merged pull request also has its discussion read and turned into pending decision proposals for the
-tenant of the installation, through the gateway: each route reads its key from the IPSO_LLM_ variable it
+tenant of the installation, through the gateway, once an admin of that tenant turns decision extraction on. It
+is off by default. Each route reads its key from the IPSO_LLM_ variable it
 names, and the service stops at start when the file or a key is wrong. Without it no discussion is read and
 no model is called.
 
@@ -674,14 +675,17 @@ func buildGateway(db *sql.DB, path string, log *slog.Logger) (*llmgw.Gateway, er
 }
 
 // gatewayHooks builds the LLM gateway from the configuration file once and sets the hooks that call a model:
-// the one that turns the discussion of a merged pull request into decision proposals (ADR-0103), and the
-// advisory checks of an open pull request in a repository the tenant opted in (ADR-0174). Both share the
-// gateway, so a tenant has one monthly budget. A route key comes from the IPSO_LLM_ variable the route names,
-// and no error here carries one.
+// the one that turns the discussion of a merged pull request into decision proposals (ADR-0103) for a tenant
+// that opted in to extraction (ADR-0222), and the advisory checks of an open pull request in a repository the
+// tenant opted in (ADR-0174). Both share the gateway, so a tenant has one monthly budget. A route key comes from
+// the IPSO_LLM_ variable the route names, and no error here carries one.
 func gatewayHooks(db *sql.DB, path string, log *slog.Logger, cfg *integrations.Config) error {
 	gateway, err := buildGateway(db, path, log)
 	if err != nil {
 		return err
+	}
+	cfg.ExtractionEnabled = func(ctx context.Context, tenant uuid.UUID) (bool, error) {
+		return llmgw.ExtractsDecisions(ctx, db, tenant)
 	}
 	cfg.OnMerged = proposals.OnMerged(db, gateway, log)
 	cfg.AdvisoryEnabled = func(ctx context.Context, tenant uuid.UUID, repo string) (bool, error) {
@@ -708,13 +712,14 @@ func installConnectorKey(getenv func(string) string) error {
 }
 
 // buildAPIGateway builds the gateway and model call the tracker webhook uses when a gateway file is set.
+// That call only extracts decisions from tickets, so it asks for the opt-in of the tenant before each route (ADR-0222).
 func buildAPIGateway(db *sql.DB, path string, log *slog.Logger) (*llmgw.Gateway, eehooks.CompleteFunc, error) {
 	gateway, err := buildGateway(db, path, log)
 	if err != nil {
 		return nil, nil, err
 	}
 	return gateway, func(ctx context.Context, tenant uuid.UUID, system, user string, maxTokens int) (string, string, error) {
-		answer, err := gateway.For(tenant)(ctx, system, user, maxTokens)
+		answer, err := gateway.Complete(ctx, llmgw.Request{Tenant: tenant, System: system, User: user, MaxTokens: maxTokens, Allowed: proposals.OptedIn(db, tenant)})
 		if err != nil {
 			return "", "", err
 		}

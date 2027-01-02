@@ -127,7 +127,7 @@ func providerAnswering(t *testing.T, answer string) (*httptest.Server, *atomic.I
 }
 
 // realGateway is the gateway the webhooks service builds: the real routes code, the real ledger in the
-// database, and one route for tenant A to the loopback provider. Tenant B has only the operator's default,
+// database, and two routes for tenant A to the loopback provider, the second a fallback. Tenant B has only the operator's default,
 // which nothing here calls.
 func realGateway(t *testing.T, db *sql.DB, provider *httptest.Server) *llmgw.Gateway {
 	t.Helper()
@@ -139,6 +139,7 @@ func realGateway(t *testing.T, db *sql.DB, provider *httptest.Server) *llmgw.Gat
 		MonthlyTokens: 1_000_000,
 		Tenants: map[string]llmgw.Tenant{tenantA.String(): {BYOK: []llmgw.Route{
 			{Name: "local", Provider: llmgw.OpenAI, Endpoint: provider.URL, Model: "served-model", KeyEnv: "IPSO_LLM_LOCAL", AllowNonEU: true},
+			{Name: "fallback", Provider: llmgw.OpenAI, Endpoint: provider.URL, Model: "served-model", KeyEnv: "IPSO_LLM_LOCAL", AllowNonEU: true},
 		}}},
 	}, llmgw.PGLedger{DB: db}, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -192,6 +193,140 @@ func TestMergedPullRequestThroughTheRealGateway(t *testing.T) {
 	created, _, err = Process(t.Context(), db, gateway.For(tenantA), nil, testWriters, tenantA, testRepo, testNumber, []integrations.Comment{source})
 	if err != nil || created != 0 || calls.Load() != 1 || tokensUsed(t, db, tenantA) != 50 {
 		t.Fatalf("redelivery: created %d, provider calls %d, used %d, err %v", created, calls.Load(), tokensUsed(t, db, tenantA), err)
+	}
+}
+
+// setExtraction stores the tenant and its answer to decision extraction, as an admin does through the API.
+func setExtraction(t *testing.T, db *sql.DB, tenant uuid.UUID, on bool) {
+	t.Helper()
+	if _, err := pgtest.Exec(t.Context(), db, tenant.String(), `
+		INSERT INTO tenancy.tenant (tenant_id, name) VALUES ($1, 'synthetic tenant') ON CONFLICT DO NOTHING`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := pgtest.WithTenant(t.Context(), db, tenant.String(), func(tx *sql.Tx) error {
+		_, err := llmgw.SetTenantPolicy(t.Context(), tx, tenant, llmgw.TenantPolicy{AllowDecisionExtraction: on})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A tenant that has not turned extraction on causes no provider call, no charge and no proposal, and neither does
+// one that turned it off while the job read the discussion (ADR-0222). The opt-in of one tenant is not the
+// opt-in of another.
+func TestExtractionSendsNothingForATenantThatDidNotOptIn(t *testing.T) {
+	db := newDB(t)
+	provider, calls := providerAnswering(t, oneCandidate)
+	gateway := realGateway(t, db, provider)
+	merge := func(tenant uuid.UUID) (int, error) {
+		created, _, err := processOptedIn(t.Context(), db, gateway, testWriters, tenant, testRepo, testNumber, []integrations.Comment{comment(1, "We decided to use Postgres.")})
+		return created, err
+	}
+	silent := func(step string, tenant uuid.UUID, wantCalls int64) {
+		t.Helper()
+		before := tokensUsed(t, db, tenant)
+		created, err := merge(tenant)
+		if !errors.Is(err, integrations.ErrNotOptedIn) || created != 0 || calls.Load() != wantCalls || tokensUsed(t, db, tenant) != before {
+			t.Fatalf("%s: err %v, created %d, provider calls %d, used %d", step, err, created, calls.Load(), tokensUsed(t, db, tenant))
+		}
+	}
+	silent("the default", tenantA, 0)
+	setExtraction(t, db, tenantB, true)
+	silent("another tenant opted in", tenantA, 0)
+	if inbox := readInbox(t, db, tenantA, ""); len(inbox.Proposals) != 0 {
+		t.Fatalf("inbox %+v", inbox)
+	}
+	setExtraction(t, db, tenantA, true)
+	if created, err := merge(tenantA); err != nil || created != 1 || calls.Load() != 1 {
+		t.Fatalf("opted in: err %v, created %d, provider calls %d", err, created, calls.Load())
+	}
+	setExtraction(t, db, tenantA, false)
+	silent("turned off", tenantA, 1)
+	// What was proposed while extraction was on stays for a person to review.
+	if inbox := readInbox(t, db, tenantA, ""); len(inbox.Proposals) != 1 {
+		t.Fatalf("inbox after turning off %+v", inbox)
+	}
+	// When the opt-in cannot be read, nothing is sent.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := processOptedIn(ctx, db, gateway, testWriters, tenantB, testRepo, testNumber, []integrations.Comment{comment(1, "We decided to use Postgres.")}); err == nil || calls.Load() != 1 {
+		t.Fatalf("an unreadable opt-in: err %v, provider calls %d", err, calls.Load())
+	}
+}
+
+// An admin can turn extraction off at any moment of a job. Off while the author of a comment is checked, the
+// extraction is not sent. Off while the first route fails, the fallback gets nothing. Off while the model answers,
+// the relation hint that would follow is not sent. With extraction on all the way, each of these is sent.
+func TestTurningExtractionOffStopsTheNextModelCallOfARunningJob(t *testing.T) {
+	db := newDB(t)
+	scope := seedScope(t, db, tenantA, "acme")
+	var answer string
+	var calls atomic.Int64
+	var onCall func() int
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(onCall())
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model":   "served-model",
+			"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": answer}}},
+			"usage":   map[string]int{"prompt_tokens": 40, "completion_tokens": 10},
+		})
+	}))
+	t.Cleanup(provider.Close)
+	gateway := realGateway(t, db, provider)
+	turnOff := func() {
+		if _, err := pgtest.Exec(context.Background(), db, tenantA.String(), `UPDATE llm.tenant_policy SET allow_decision_extraction = false`); err != nil {
+			t.Error(err)
+		}
+	}
+	answers := func() int { return http.StatusOK }
+	nothing := func() {}
+	// Only the first request of a case fails, so the fallback is the one that could answer.
+	failsFirst := func() int {
+		if calls.Load() == 1 {
+			return http.StatusServiceUnavailable
+		}
+		return http.StatusOK
+	}
+	then := func(before func(), status func() int) func() int {
+		return func() int {
+			before()
+			return status()
+		}
+	}
+	for i, tc := range []struct {
+		name        string
+		old, choice string // a pair of its own, so no case is a duplicate of the one before
+		onAuthor    func()
+		onLLM       func() int
+		created     int
+		calls       int64
+		err         error
+	}{
+		{"off before the model", "Jenkins", "Buildkite", turnOff, answers, 0, 0, integrations.ErrNotOptedIn},
+		{"off while the first route fails", "Datadog", "Grafana", nothing, then(turnOff, failsFirst), 0, 1, integrations.ErrNotOptedIn},
+		{"off while the model answers", "MySQL", "Postgres", nothing, then(turnOff, answers), 1, 1, nil},
+		{"on all the way", "RabbitMQ", "Kafka", nothing, answers, 1, 2, nil},
+		{"on while the first route fails", "Mongo", "Cassandra", nothing, failsFirst, 1, 3, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setExtraction(t, db, tenantA, true)
+			seedDecision(t, db, tenantA, scope, "Use "+tc.old, "The team uses "+tc.old+".")
+			answer = fmt.Sprintf(`{"candidates":[{"source":0,"title":"Use %[1]s instead of %[2]s","statement":"The team uses %[1]s instead of %[2]s.","rationale":"","confidence":0.8}]}`, tc.choice, tc.old)
+			calls.Store(0)
+			onCall = tc.onLLM
+			canWrite := func(ctx context.Context, login string) (bool, error) {
+				tc.onAuthor()
+				return testWriters(ctx, login)
+			}
+			number := testNumber + i
+			created, _, err := processOptedIn(t.Context(), db, gateway, canWrite, tenantA, testRepo, number, []integrations.Comment{commentOn(number, 1, "We decided to use "+tc.choice+" instead of "+tc.old+".")})
+			if !errors.Is(err, tc.err) || created != tc.created || calls.Load() != tc.calls {
+				t.Fatalf("err %v, created %d, provider calls %d, want %v, %d and %d", err, created, calls.Load(), tc.err, tc.created, tc.calls)
+			}
+		})
 	}
 }
 

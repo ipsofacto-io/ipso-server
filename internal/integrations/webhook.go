@@ -94,9 +94,14 @@ type OpenPullRequest struct {
 	Client         *RepoClient
 }
 
+// ErrNotOptedIn is what a merged pull request job answers when its tenant did not opt in to decision extraction
+// (ADR-0222). It is not a failure, but the delivery is forgotten as one is, so a redelivery after an admin turned
+// extraction on is worked.
+var ErrNotOptedIn = errors.New("the tenant did not opt in to decision extraction")
+
 // Config is what the service needs. OnMerged is optional. When it is nil, a merged pull request
 // mints no token and starts no work (ADR-0062). ipso-server webhooks sets it when an LLM gateway is
-// configured (ADR-0103).
+// configured (ADR-0103), and it runs only for a tenant that opted in (ADR-0222).
 //
 // Tenants maps the installation of a delivery to its tenant, and reports false for an installation no
 // tenant owns. A delivery that would start work is answered 403 and starts nothing when the installation
@@ -111,7 +116,12 @@ type Config struct {
 	Logger        *slog.Logger
 	Tenants       func(ctx context.Context, installationID int64) (uuid.UUID, bool, error)
 	Unbind        func(ctx context.Context, installationID int64) (uuid.UUID, bool, error)
-	OnMerged      func(context.Context, MergedPullRequest) error
+	// ExtractionEnabled reports whether the tenant opted in to decision extraction (ADR-0222), and OnMerged reads
+	// the discussion of a merged pull request. The service sets neither without the other: when either is nil, a
+	// merged pull request starts no work. The job reads the opt-in before it mints a token, so a tenant that did
+	// not opt in mints nothing and nothing of its pull request is read.
+	ExtractionEnabled func(ctx context.Context, tenant uuid.UUID) (bool, error)
+	OnMerged          func(context.Context, MergedPullRequest) error
 	// AdvisoryEnabled reports whether the tenant opted the repository in to llm-advisory checks, and
 	// OnPullRequest runs the advisory job of an open pull request (ADR-0174). The service sets neither without
 	// the other: when either is nil, a pull request starts no advisory job. The opt-in is read when the delivery
@@ -223,7 +233,7 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // work runs one job. A failed job forgets its delivery, so that a redelivery from GitHub can
-// retry it. A panic on hostile input fails that job and leaves the process running.
+// retry it, and so does a job its tenant did not opt in to. A panic on hostile input fails that job and leaves the process running.
 func (s *Service) work(ctx context.Context, next job) {
 	limit := s.timeout
 	if limit == 0 {
@@ -243,6 +253,12 @@ func (s *Service) work(ctx context.Context, next job) {
 		}()
 		return next.run(ctx, next.tenant)
 	}()
+	if errors.Is(err, ErrNotOptedIn) {
+		end(nil)
+		s.seen.forget(next.delivery)
+		s.cfg.Logger.InfoContext(ctx, "webhook job skipped", "delivery", next.delivery, "job", next.name, "reason", err.Error())
+		return
+	}
 	end(err)
 	if err != nil {
 		s.seen.forget(next.delivery)
@@ -545,7 +561,7 @@ func (s *Service) routePullRequest(body []byte) (routed, error) {
 		}
 		return work, nil
 	case "closed":
-		if !payload.PullRequest.Merged || s.cfg.OnMerged == nil {
+		if !payload.PullRequest.Merged || s.cfg.OnMerged == nil || s.cfg.ExtractionEnabled == nil {
 			return routed{}, nil
 		}
 		if err := validTarget(payload.Installation, payload.Repository); err != nil {
@@ -555,6 +571,13 @@ func (s *Service) routePullRequest(body []byte) (routed, error) {
 			return routed{}, errors.New("bad pull request")
 		}
 		return routed{installation: payload.Installation.ID, main: &job{name: "merged", kind: "merged_pr", lane: laneMerged, installation: payload.Installation.ID, run: func(ctx context.Context, tenant uuid.UUID) error {
+			enabled, err := s.cfg.ExtractionEnabled(ctx, tenant)
+			if err != nil {
+				return err
+			}
+			if !enabled {
+				return ErrNotOptedIn
+			}
 			client, err := s.cfg.App.repoClient(ctx, payload.Installation.ID, payload.Repository.ID, payload.Repository.FullName, map[string]string{
 				"metadata": readAccess, "pull_requests": readAccess,
 			})
