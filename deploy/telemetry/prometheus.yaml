@@ -1,0 +1,16 @@
+# The configuration of the Prometheus in the telemetry stack. It replaces the one of the image, which loads no rule
+# file. The resource of a role has four attributes that are worth a label, and the image names no others that a role
+# sends.
+otlp:
+  keep_identifying_resource_attributes: true
+  promote_resource_attributes:
+    - service.instance.id
+    - service.name
+    - service.namespace
+    - service.version
+storage:
+  tsdb:
+    # A retry of the collector can arrive late.
+    out_of_order_time_window: 10m
+rule_files:
+  - /otel-lgtm/ipso-rules/ipso-slo.yaml

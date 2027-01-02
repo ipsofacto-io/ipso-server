@@ -41,7 +41,7 @@ docker compose up --build
 - **Remote MCP server:** Stateless Streamable HTTP OAuth 2.1 resource server sharing the `pkg/mcptools` contract from `ipso` (mounted when `IPSO_MCP_ISSUER` and `IPSO_MCP_RESOURCE_URL` are set).
 - **Automated PR and Terraform checks:** GitHub App check runs ([docs/github-app.md](docs/github-app.md)) and HCP Terraform run tasks ([docs/hcp-terraform-run-task.md](docs/hcp-terraform-run-task.md)).
 - **EU-first LLM gateway and evals:** Proposal extraction from merged PR discussions, which each tenant turns on for itself, and agent-edit check drafting behind an EU-resident default LLM gateway with secret redaction, monthly token budgets, prompt-injection screening, and golden/red-team eval suites ([docs/evals.md](docs/evals.md)).
-- **OpenTelemetry:** Optional OTLP/HTTP traces and metrics (enabled only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set) with strict attribute allowlists and Grafana dashboards in `deploy/telemetry` ([docs/telemetry.md](docs/telemetry.md)).
+- **OpenTelemetry:** Optional OTLP/HTTP traces and metrics (enabled only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set) with strict attribute allowlists, Grafana dashboards, and service level objectives with alert rules in `deploy/telemetry` ([docs/telemetry.md](docs/telemetry.md)).
 
 See [docs/architecture.md](docs/architecture.md) for the component architecture, security invariants, and ADR map.
 
