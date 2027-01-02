@@ -124,7 +124,7 @@ The setting covers merged pull requests and the tickets that a connected tracker
 - A labeled ticket is not sent. The status of a ticket already linked to a decision still updates.
 - The proposals already in the inbox stay there for review.
 
-The service reads the setting when a pull request merges and again right before it calls the model, so turning it off also stops a job that has not reached the model. If the setting cannot be read, the job fails and nothing is sent.
+The service reads the setting when a pull request merges and again right before each request to a model, a fallback route included, so once it is off, a job that is already running sends nothing more. If the setting cannot be read, nothing is sent.
 
 > **Upgrading:** earlier versions extracted for every tenant once `IPSO_GATEWAY_CONFIG` was set. After the migration, extraction stops for all tenants until an admin of each one turns it on. A pull request merged in the meantime is not read later by itself. To read it, redeliver its `pull_request` event from the App's advanced settings.
 

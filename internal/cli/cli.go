@@ -712,13 +712,14 @@ func installConnectorKey(getenv func(string) string) error {
 }
 
 // buildAPIGateway builds the gateway and model call the tracker webhook uses when a gateway file is set.
+// That call only extracts decisions from tickets, so it asks for the opt-in of the tenant before each route (ADR-0222).
 func buildAPIGateway(db *sql.DB, path string, log *slog.Logger) (*llmgw.Gateway, eehooks.CompleteFunc, error) {
 	gateway, err := buildGateway(db, path, log)
 	if err != nil {
 		return nil, nil, err
 	}
 	return gateway, func(ctx context.Context, tenant uuid.UUID, system, user string, maxTokens int) (string, string, error) {
-		answer, err := gateway.For(tenant)(ctx, system, user, maxTokens)
+		answer, err := gateway.Complete(ctx, llmgw.Request{Tenant: tenant, System: system, User: user, MaxTokens: maxTokens, Allowed: proposals.OptedIn(db, tenant)})
 		if err != nil {
 			return "", "", err
 		}

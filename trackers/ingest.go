@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ipsofacto-io/ipso-server/internal/integrations"
 	"github.com/ipsofacto-io/ipso-server/internal/llmgw"
 	"github.com/ipsofacto-io/ipso-server/internal/proposals"
 )
@@ -62,7 +63,8 @@ func Ingest(ctx context.Context, db *sql.DB, tenant uuid.UUID, ticket Ticket, co
 			_, ok := known[digest]
 			return ok
 		})
-		if err != nil && !errors.Is(err, proposals.ErrAnswer) {
+		// An opt-out while the model was asked is like one before it: nothing is stored, and the status still moves.
+		if err != nil && !errors.Is(err, proposals.ErrAnswer) && !errors.Is(err, integrations.ErrNotOptedIn) {
 			return err
 		}
 		if err == nil && len(extracted) > 0 {

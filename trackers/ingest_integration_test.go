@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ipsofacto-io/ipso-server/internal/integrations"
 	"github.com/ipsofacto-io/ipso-server/internal/llmgw"
 	"github.com/ipsofacto-io/ipso-server/internal/migrate"
 	"github.com/ipsofacto-io/ipso-server/internal/pgtest"
@@ -246,6 +247,19 @@ func TestATicketIsNotSentForATenantThatDidNotOptIn(t *testing.T) {
 	}
 	if n, link := countRows(t, app, tenant, stored), linkStatus(t, app, tenant, "ENG-9"); calls != 1 || n != 1 || link != StatusDone {
 		t.Fatalf("turned off: model calls %d, proposals %d, link %s, want no new call, no new row and done", calls, n, link)
+	}
+
+	// The gateway stops the call when extraction goes off between two routes. That is not a failure of the webhook.
+	setExtraction(t, app, tenant, true)
+	ticket.Status = StatusOpen
+	stopped := func(context.Context, string, string, int) (string, string, error) {
+		return "", "", fmt.Errorf("model: %w", integrations.ErrNotOptedIn)
+	}
+	if err := Ingest(t.Context(), app, tenant, ticket, stopped); err != nil {
+		t.Fatal(err)
+	}
+	if n, link := countRows(t, app, tenant, stored), linkStatus(t, app, tenant, "ENG-9"); n != 1 || link != StatusOpen {
+		t.Fatalf("turned off during the call: proposals %d, link %s, want no new row and open", n, link)
 	}
 }
 

@@ -86,18 +86,35 @@ func OnMerged(db *sql.DB, gateway *llmgw.Gateway, log *slog.Logger) func(context
 	}
 }
 
+// OptedIn returns the check that the gateway asks before each route it sends an extraction to. It answers
+// integrations.ErrNotOptedIn once the tenant has extraction off, and the error when the opt-in cannot be read
+// (ADR-0222).
+func OptedIn(db *sql.DB, tenant uuid.UUID) func(context.Context) error {
+	return func(ctx context.Context) error {
+		enabled, err := llmgw.ExtractsDecisions(ctx, db, tenant)
+		if err == nil && !enabled {
+			err = integrations.ErrNotOptedIn
+		}
+		return err
+	}
+}
+
 // processOptedIn runs Process through the gateway for a tenant that opted in to extraction. The job read the
-// opt-in before it read the discussion, which can take many requests, so it is read again here: a tenant that
-// turned extraction off meanwhile sends nothing, stores nothing and gets integrations.ErrNotOptedIn (ADR-0222).
+// opt-in before it read the discussion, which can take many requests, so it is read again here and before each
+// route the gateway tries, the relation hints included: a tenant that turned extraction off meanwhile sends
+// nothing more. It gets integrations.ErrNotOptedIn when that stopped the extraction itself (ADR-0222).
 func processOptedIn(ctx context.Context, db *sql.DB, gateway *llmgw.Gateway, canWrite WriteAccess, tenant uuid.UUID, repo string, number int, comments []integrations.Comment) (int, Stats, error) {
-	enabled, err := llmgw.ExtractsDecisions(ctx, db, tenant)
-	if err != nil {
+	optedIn := OptedIn(db, tenant)
+	if err := optedIn(ctx); err != nil {
 		return 0, Stats{}, err
 	}
-	if !enabled {
-		return 0, Stats{}, integrations.ErrNotOptedIn
+	relate := func(ctx context.Context, system, user string, maxTokens int, schema json.RawMessage) (Completion, error) {
+		return gateway.Complete(ctx, llmgw.Request{Tenant: tenant, System: system, User: user, MaxTokens: maxTokens, Schema: schema, Allowed: optedIn})
 	}
-	return Process(ctx, db, gateway.For(tenant), SchemaCompleteFunc(gateway.ForSchema(tenant)), canWrite, tenant, repo, number, comments)
+	extract := func(ctx context.Context, system, user string, maxTokens int) (Completion, error) {
+		return relate(ctx, system, user, maxTokens, nil)
+	}
+	return Process(ctx, db, extract, relate, canWrite, tenant, repo, number, comments)
 }
 
 // knownDecisions returns the titles of the decisions in force for the repository, as the registry
