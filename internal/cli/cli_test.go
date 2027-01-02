@@ -270,7 +270,7 @@ func TestWebhooksServes(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
-	if string(got.WebhookSecret) != values[webhookSecretEnv] || got.App == nil || got.OnMerged != nil || got.AdvisoryEnabled != nil || got.OnPullRequest != nil {
+	if string(got.WebhookSecret) != values[webhookSecretEnv] || got.App == nil || got.OnMerged != nil || got.ExtractionEnabled != nil || got.AdvisoryEnabled != nil || got.OnPullRequest != nil {
 		t.Fatalf("config %+v", got)
 	}
 	// The process opens the database as the application role behind the start gate of the api role, and
@@ -331,8 +331,8 @@ func TestWebhooksBuildsTheMergedHookFromTheGatewayConfig(t *testing.T) {
 		return listener.Close()
 	}
 	code, _, stderr := invoke(t, d, "webhooks")
-	if code != 0 || got.OnMerged == nil {
-		t.Fatalf("code %d, hook %v, stderr %q", code, got.OnMerged != nil, stderr)
+	if code != 0 || got.OnMerged == nil || got.ExtractionEnabled == nil {
+		t.Fatalf("code %d, hook %v, opt-in %v, stderr %q", code, got.OnMerged != nil, got.ExtractionEnabled != nil, stderr)
 	}
 	// It is the proposals hook: with no tenant it returns before it reads anything from GitHub, and the nil
 	// client would panic if it did.

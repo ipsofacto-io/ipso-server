@@ -96,6 +96,18 @@ describe('createApi', () => {
     await expect(createApi().delete('/v1/invitations/x')).rejects.toMatchObject({ status: 403, code: 'forbidden' });
   });
 
+  it('puts a JSON body the same way, and turns a refusal into an ApiError', async () => {
+    const fetch = answer(200, { allow_check_eval: true });
+    vi.stubGlobal('fetch', fetch);
+    await expect(createApi().putJSON('/v1/llm-policy', { allow_check_eval: true })).resolves.toEqual({ allow_check_eval: true });
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/v1/llm-policy');
+    expect(init).toMatchObject({ method: 'PUT', body: '{"allow_check_eval":true}', credentials: 'same-origin', redirect: 'error' });
+    expect(init.headers).toMatchObject({ 'Content-Type': 'application/json' });
+    vi.stubGlobal('fetch', answer(403, { error: 'forbidden' }));
+    await expect(createApi().putJSON('/v1/llm-policy', {})).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+  });
+
   it('posts a JSON body with its content type, and reads the JSON the server wrote', async () => {
     const fetch = answer(201, { id: 'a1' });
     vi.stubGlobal('fetch', fetch);

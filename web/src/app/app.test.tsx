@@ -133,7 +133,7 @@ describe('the shell', () => {
     expect(await screen.findByRole('heading', { name: 'Not found' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main');
     const menu = screen.getByRole('navigation', { name: 'Main' });
-    expect(Array.from(menu.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Decisions', 'Scopes', 'Waivers', 'Inbox', 'Advisory', 'Premises', 'Audit']);
+    expect(Array.from(menu.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Decisions', 'Scopes', 'Waivers', 'Inbox', 'Advisory', 'Premises', 'Audit', 'Decision extraction']);
   });
 
   it('switches theme preference via the 3-way theme control and persists it', async () => {

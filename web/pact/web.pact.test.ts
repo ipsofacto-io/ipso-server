@@ -16,6 +16,7 @@ import { exportArchivePath, makeCalls } from '../src/api/calls.ts';
 import type { Scope } from '../src/api/types.ts';
 import { baselineRequest } from '../src/state/baseline.ts';
 import { approvalRequest, rejection, type ApprovalForm } from '../src/state/edr.ts';
+import { extractionRequest } from '../src/state/extraction.ts';
 import { clearance, hostRequest } from '../src/state/premises.ts';
 import {
   checkAnswer,
@@ -126,7 +127,7 @@ interface Interaction {
   description: string;
   state?: string;
   /** GET unless it says otherwise. */
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: Path;
   query?: Record<string, string>;
   /** The JSON a write sends. The request then names its content type, as the app's own calls do. */
@@ -1722,6 +1723,68 @@ describe('verifiable decisions and decision health in the web app', () => {
           approve_now: true,
         });
         expect(res.status).toBe('approved');
+      },
+    );
+  });
+});
+
+// The opt-in of decision extraction (IPSO-180, ADR-0222). The state sets every setting of tenant A before each
+// interaction, so a write of one does not reach the next. The write holds the settings the read answered with.
+const EXTRACTION_OFF = 'tenant A has not turned decision extraction on, and the session belongs to an admin';
+const POLICY = {
+  allow_authoring_assist: false,
+  allow_check_eval: true,
+  allow_agent_proposal_relations: false,
+  allow_decision_extraction: false,
+  advisory_repositories: ['acme/api'],
+};
+
+describe('the decision extraction setting', () => {
+  it('reads what the tenant lets a model do', async () => {
+    await interact(
+      {
+        description: 'a request for the model policy of the tenant',
+        state: EXTRACTION_OFF,
+        path: '/v1/llm-policy',
+        status: 200,
+        body: { ...POLICY, updated_at: timestamp(KNOWN) },
+      },
+      async (calls) => {
+        expect(await calls.llmPolicy()).toMatchObject({ allow_decision_extraction: false, allow_check_eval: true });
+      },
+    );
+  });
+
+  it('turns extraction on and sends the other settings back as they were', async () => {
+    await interact(
+      {
+        description: 'a request to turn decision extraction on',
+        state: EXTRACTION_OFF,
+        method: 'PUT',
+        path: '/v1/llm-policy',
+        requestBody: { ...POLICY, allow_decision_extraction: true },
+        status: 200,
+        body: { ...POLICY, allow_decision_extraction: true, updated_at: timestamp(KNOWN) },
+      },
+      async (calls) => {
+        expect(await calls.setLLMPolicy(extractionRequest({ ...POLICY, updated_at: KNOWN }, true))).toMatchObject({ allow_decision_extraction: true });
+      },
+    );
+  });
+
+  it('is refused the change when the person is not an admin', async () => {
+    await interact(
+      {
+        description: 'a request by a viewer to turn decision extraction on',
+        state: VIEWER,
+        method: 'PUT',
+        path: '/v1/llm-policy',
+        requestBody: { ...POLICY, allow_decision_extraction: true },
+        status: 403,
+        body: { error: 'forbidden' },
+      },
+      async (calls) => {
+        await expect(calls.setLLMPolicy(extractionRequest(POLICY, true))).rejects.toMatchObject({ status: 403, code: 'forbidden' });
       },
     );
   });

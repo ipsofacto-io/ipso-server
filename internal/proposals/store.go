@@ -64,7 +64,7 @@ func Process(ctx context.Context, db *sql.DB, complete CompleteFunc, relate Sche
 // discussion with the client the service limited to that one pull request, then runs Process through the
 // gateway for the tenant the installation mapping gave. The same client asks GitHub who can write to the
 // repository (ADR-0104). The tenant charged and written is that one and no other, and a hook with no tenant
-// reads nothing. The log holds counts, never a comment, an answer, or a person (ADR-0012).
+// reads nothing. The service calls it only for a tenant that opted in (ADR-0222). The log holds counts, never a comment, an answer, or a person (ADR-0012).
 func OnMerged(db *sql.DB, gateway *llmgw.Gateway, log *slog.Logger) func(context.Context, integrations.MergedPullRequest) error {
 	return func(ctx context.Context, pr integrations.MergedPullRequest) error {
 		if pr.Tenant == uuid.Nil {
@@ -74,7 +74,7 @@ func OnMerged(db *sql.DB, gateway *llmgw.Gateway, log *slog.Logger) func(context
 		if err != nil {
 			return err
 		}
-		created, stats, err := Process(ctx, db, gateway.For(pr.Tenant), SchemaCompleteFunc(gateway.ForSchema(pr.Tenant)), pr.Client.CanWrite, pr.Tenant, pr.Repo, pr.Number, comments)
+		created, stats, err := processOptedIn(ctx, db, gateway, pr.Client.CanWrite, pr.Tenant, pr.Repo, pr.Number, comments)
 		if err != nil {
 			return err
 		}
@@ -84,6 +84,20 @@ func OnMerged(db *sql.DB, gateway *llmgw.Gateway, log *slog.Logger) func(context
 			"annotated", stats.Related.Annotated, "unrelated", stats.Related.Unrelated, "annotation_failed", stats.Related.Failed)
 		return nil
 	}
+}
+
+// processOptedIn runs Process through the gateway for a tenant that opted in to extraction. The job read the
+// opt-in before it read the discussion, which can take many requests, so it is read again here: a tenant that
+// turned extraction off meanwhile sends nothing, stores nothing and gets integrations.ErrNotOptedIn (ADR-0222).
+func processOptedIn(ctx context.Context, db *sql.DB, gateway *llmgw.Gateway, canWrite WriteAccess, tenant uuid.UUID, repo string, number int, comments []integrations.Comment) (int, Stats, error) {
+	enabled, err := llmgw.ExtractsDecisions(ctx, db, tenant)
+	if err != nil {
+		return 0, Stats{}, err
+	}
+	if !enabled {
+		return 0, Stats{}, integrations.ErrNotOptedIn
+	}
+	return Process(ctx, db, gateway.For(tenant), SchemaCompleteFunc(gateway.ForSchema(tenant)), canWrite, tenant, repo, number, comments)
 }
 
 // knownDecisions returns the titles of the decisions in force for the repository, as the registry

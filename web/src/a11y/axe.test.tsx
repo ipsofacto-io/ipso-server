@@ -81,6 +81,7 @@ describe('WCAG 2.2 A and AA on each route', () => {
     { path: '/baselines/new', settle: () => screen.findByRole('button', { name: 'Record the baseline' }) },
     { path: '/export', settle: () => screen.findByRole('button', { name: 'Ask for the export' }) },
     { path: '/invitations', settle: () => screen.findByRole('button', { name: 'Invite the person' }) },
+    { path: '/extraction', settle: () => screen.findByRole('button', { name: 'Turn extraction on' }) },
     { path: '/audit', settle: () => screen.findByRole('link', { name: 'What applied' }) },
     { path: '/audit/decisions', settle: () => screen.findByRole('button', { name: 'Ask' }) },
     { path: '/audit/decisions?repo=acme/payments&valid=2026-11-07T12:00:00Z&known=2026-11-07T12:00:00Z', settle: () => screen.findByRole('table', { name: 'Decisions that applied' }) },

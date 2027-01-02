@@ -6,8 +6,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/ipsofacto-io/ipso/pkg/mcptools"
 
 	"github.com/ipsofacto-io/ipso-server/internal/identity"
+	"github.com/ipsofacto-io/ipso-server/internal/llmgw"
 	"github.com/ipsofacto-io/ipso-server/internal/migrate"
 	"github.com/ipsofacto-io/ipso-server/internal/pgtest"
 )
@@ -298,5 +303,69 @@ func TestBackendAsksForAnAnnotationOnlyWhenTheTenantOptedIn(t *testing.T) {
 	propose()
 	if len(asked) != 1 {
 		t.Fatalf("an annotation was asked after the opt-out: %v", asked)
+	}
+}
+
+// TestDraftingOverMCPCallsNoModelUntilTheTenantOptsIn holds the drafting path to its own switch (ADR-0161): with a
+// gateway configured, a tenant with no policy causes no provider call, and turning decision extraction on does
+// not open this path (ADR-0222).
+func TestDraftingOverMCPCallsNoModelUntilTheTenantOptsIn(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	var calls atomic.Int64
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(provider.Close)
+	t.Setenv("IPSO_LLM_MISTRAL", "not-used-by-this-test")
+	t.Setenv("IPSO_LLM_LOCAL", "test-key")
+	gateway, err := llmgw.New(llmgw.Config{
+		Routes:        []llmgw.Route{{Name: "mistral", Provider: llmgw.Mistral, Model: "mistral-medium-latest", KeyEnv: "IPSO_LLM_MISTRAL"}},
+		Default:       []string{"mistral"},
+		MonthlyTokens: 1_000_000,
+		Tenants: map[string]llmgw.Tenant{testTenant.String(): {BYOK: []llmgw.Route{
+			{Name: "local", Provider: llmgw.OpenAI, Endpoint: provider.URL, Model: "served-model", KeyEnv: "IPSO_LLM_LOCAL", AllowNonEU: true},
+		}}},
+	}, llmgw.PGLedger{DB: f.db}, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := f.backend(testTenant, f.agent)
+	b.Gateway = gateway
+	draft := func() {
+		t.Helper()
+		// A provider that is down leaves the answer to the server's own rules, so only the calls matter here.
+		_, _ = b.Verifiability(ctx, mcptools.VerifiabilityInput{Title: "Use int64 for money", Statement: "Money is int64 cents."})
+		if _, err := b.Propose(ctx, mcptools.ProposeInput{Title: "Use int64 for money", Statement: "Money is int64 cents.", Rationale: "Rounding."}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft()
+	if calls.Load() != 0 {
+		t.Fatalf("no policy: %d provider calls", calls.Load())
+	}
+	if _, err := pgtest.Exec(ctx, f.db, testTenant.String(), `INSERT INTO tenancy.tenant (tenant_id, name) VALUES ($1, 'synthetic tenant')`, testTenant); err != nil {
+		t.Fatal(err)
+	}
+	set := func(policy llmgw.TenantPolicy) {
+		t.Helper()
+		if err := pgtest.WithTenant(ctx, f.db, testTenant.String(), func(tx *sql.Tx) error {
+			_, err := llmgw.SetTenantPolicy(ctx, tx, testTenant, policy)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(llmgw.TenantPolicy{AllowDecisionExtraction: true})
+	draft()
+	if calls.Load() != 0 {
+		t.Fatalf("extraction only: %d provider calls", calls.Load())
+	}
+	// The control: the same call reaches the provider once the tenant turns authoring assistance on.
+	set(llmgw.TenantPolicy{AllowAuthoringAssist: true})
+	draft()
+	if calls.Load() == 0 {
+		t.Fatal("authoring assistance is on and no call reached the provider, so this test proves nothing")
 	}
 }

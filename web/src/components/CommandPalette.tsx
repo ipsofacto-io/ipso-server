@@ -5,6 +5,7 @@ import {
   Cpu,
   Desktop,
   DownloadSimple,
+  Funnel,
   ListChecks,
   MagnifyingGlass,
   Moon,
@@ -71,6 +72,7 @@ export function CommandPalette({ open, onClose, showInvitations, showExport }: C
       { id: 'nav-advisory', group: 'Navigate', label: 'Advisory', hint: '/advisory', keywords: 'llm verdicts ai', icon: Cpu, run: go('/advisory') },
       { id: 'nav-premises', group: 'Navigate', label: 'Premises', hint: '/premises', keywords: 'probes assumptions', icon: ListChecks, run: go('/premises') },
       { id: 'nav-audit', group: 'Navigate', label: 'Audit', hint: '/audit', keywords: 'compliance questions bitemporal', icon: ClipboardText, run: go('/audit') },
+      { id: 'nav-extraction', group: 'Navigate', label: 'Decision extraction', hint: '/extraction', keywords: 'llm ai model consent opt-in privacy compliance', icon: Funnel, run: go('/extraction') },
       ...(showInvitations
         ? [{ id: 'nav-invitations', group: 'Navigate' as const, label: 'Invitations', hint: '/invitations', keywords: 'admin members invite', icon: UserPlus, run: go('/invitations') }]
         : []),

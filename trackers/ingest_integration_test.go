@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ipsofacto-io/ipso-server/internal/llmgw"
 	"github.com/ipsofacto-io/ipso-server/internal/migrate"
 	"github.com/ipsofacto-io/ipso-server/internal/pgtest"
 	"github.com/ipsofacto-io/ipso-server/internal/proposals"
@@ -71,6 +72,7 @@ func TestALabeledTicketStaysPendingAndAStatusDoesNotApproveIt(t *testing.T) {
 
 	const private = "zebra-quota-991"
 	good := `{"candidates":[{"source":0,"title":"Use NATS","statement":"Use NATS for fanout","rationale":"stated in the ticket","confidence":0.9}]}`
+	setExtraction(t, app, tenant, true)
 	ticket := Ticket{
 		Connector: Linear, ExternalID: "ENG-9", URL: "https://linear.app/acme/issue/ENG-9",
 		Title: "NATS", Body: "We decided to use NATS for fanout. " + private, Status: StatusOpen, Labeled: true,
@@ -188,6 +190,62 @@ func TestALabeledTicketStaysPendingAndAStatusDoesNotApproveIt(t *testing.T) {
 	}
 	if again != 1 || countRows(t, app, tenant, `SELECT count(*) FROM proposals.tracker_proposal WHERE tenant_id = $1::uuid AND external_id = 'ENG-11'`) != 1 {
 		t.Fatalf("an answered proposal still suppressed a new ticket: calls %d", again)
+	}
+}
+
+// setExtraction stores the tenant's answer to decision extraction, as an admin does through the API.
+func setExtraction(t *testing.T, db *sql.DB, tenant uuid.UUID, on bool) {
+	t.Helper()
+	if err := pgtest.WithTenant(t.Context(), db, tenant.String(), func(tx *sql.Tx) error {
+		_, err := llmgw.SetTenantPolicy(t.Context(), tx, tenant, llmgw.TenantPolicy{AllowDecisionExtraction: on})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A ticket is text people wrote, so it goes to a model only for a tenant that turned extraction on (ADR-0222). The
+// status of a ticket that is already linked still moves, because that calls no model.
+func TestATicketIsNotSentForATenantThatDidNotOptIn(t *testing.T) {
+	db := pg.NewDatabase(t)
+	if _, err := migrate.Run(t.Context(), db.DSN(pgtest.Migrate)); err != nil {
+		t.Fatal(err)
+	}
+	app := db.Open(t, pgtest.App)
+	tenant := uuid.MustParse("00000000-0000-4000-8000-0000000000aa")
+	pgtest.SeedEveryTable(t, app, tenant.String())
+	calls := 0
+	model := func(context.Context, string, string, int) (string, string, error) {
+		calls++
+		return `{"candidates":[{"source":0,"title":"Use NATS","statement":"Use NATS for fanout","rationale":"stated in the ticket","confidence":0.9}]}`, "m", nil
+	}
+	ticket := Ticket{
+		Connector: Linear, ExternalID: "ENG-9", URL: "https://linear.app/acme/issue/ENG-9",
+		Title: "NATS", Body: "We decided to use NATS for fanout.", Status: StatusOpen, Labeled: true,
+	}
+	const stored = `SELECT count(*) FROM proposals.tracker_proposal WHERE tenant_id = $1::uuid AND external_id = 'ENG-9'`
+	if err := Ingest(t.Context(), app, tenant, ticket, model); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, app, tenant, stored); calls != 0 || n != 0 {
+		t.Fatalf("off by default: model calls %d, proposals %d, want none", calls, n)
+	}
+
+	setExtraction(t, app, tenant, true)
+	if err := Ingest(t.Context(), app, tenant, ticket, model); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, app, tenant, stored); calls != 1 || n != 1 {
+		t.Fatalf("opted in: model calls %d, proposals %d, want 1 of each", calls, n)
+	}
+
+	setExtraction(t, app, tenant, false)
+	ticket.Body, ticket.Status = "We decided to use Kafka for fanout.", StatusDone
+	if err := Ingest(t.Context(), app, tenant, ticket, model); err != nil {
+		t.Fatal(err)
+	}
+	if n, link := countRows(t, app, tenant, stored), linkStatus(t, app, tenant, "ENG-9"); calls != 1 || n != 1 || link != StatusDone {
+		t.Fatalf("turned off: model calls %d, proposals %d, link %s, want no new call, no new row and done", calls, n, link)
 	}
 }
 

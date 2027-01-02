@@ -195,6 +195,64 @@ func TestMergedPullRequestThroughTheRealGateway(t *testing.T) {
 	}
 }
 
+// setExtraction stores the tenant and its answer to decision extraction, as an admin does through the API.
+func setExtraction(t *testing.T, db *sql.DB, tenant uuid.UUID, on bool) {
+	t.Helper()
+	if _, err := pgtest.Exec(t.Context(), db, tenant.String(), `
+		INSERT INTO tenancy.tenant (tenant_id, name) VALUES ($1, 'synthetic tenant') ON CONFLICT DO NOTHING`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := pgtest.WithTenant(t.Context(), db, tenant.String(), func(tx *sql.Tx) error {
+		_, err := llmgw.SetTenantPolicy(t.Context(), tx, tenant, llmgw.TenantPolicy{AllowDecisionExtraction: on})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A tenant that has not turned extraction on causes no provider call, no charge and no proposal, and neither does
+// one that turned it off while the job read the discussion (ADR-0222). The opt-in of one tenant is not the
+// opt-in of another.
+func TestExtractionSendsNothingForATenantThatDidNotOptIn(t *testing.T) {
+	db := newDB(t)
+	provider, calls := providerAnswering(t, oneCandidate)
+	gateway := realGateway(t, db, provider)
+	merge := func(tenant uuid.UUID) (int, error) {
+		created, _, err := processOptedIn(t.Context(), db, gateway, testWriters, tenant, testRepo, testNumber, []integrations.Comment{comment(1, "We decided to use Postgres.")})
+		return created, err
+	}
+	silent := func(step string, tenant uuid.UUID, wantCalls int64) {
+		t.Helper()
+		before := tokensUsed(t, db, tenant)
+		created, err := merge(tenant)
+		if !errors.Is(err, integrations.ErrNotOptedIn) || created != 0 || calls.Load() != wantCalls || tokensUsed(t, db, tenant) != before {
+			t.Fatalf("%s: err %v, created %d, provider calls %d, used %d", step, err, created, calls.Load(), tokensUsed(t, db, tenant))
+		}
+	}
+	silent("the default", tenantA, 0)
+	setExtraction(t, db, tenantB, true)
+	silent("another tenant opted in", tenantA, 0)
+	if inbox := readInbox(t, db, tenantA, ""); len(inbox.Proposals) != 0 {
+		t.Fatalf("inbox %+v", inbox)
+	}
+	setExtraction(t, db, tenantA, true)
+	if created, err := merge(tenantA); err != nil || created != 1 || calls.Load() != 1 {
+		t.Fatalf("opted in: err %v, created %d, provider calls %d", err, created, calls.Load())
+	}
+	setExtraction(t, db, tenantA, false)
+	silent("turned off", tenantA, 1)
+	// What was proposed while extraction was on stays for a person to review.
+	if inbox := readInbox(t, db, tenantA, ""); len(inbox.Proposals) != 1 {
+		t.Fatalf("inbox after turning off %+v", inbox)
+	}
+	// When the opt-in cannot be read, nothing is sent.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := processOptedIn(ctx, db, gateway, testWriters, tenantB, testRepo, testNumber, []integrations.Comment{comment(1, "We decided to use Postgres.")}); err == nil || calls.Load() != 1 {
+		t.Fatalf("an unreadable opt-in: err %v, provider calls %d", err, calls.Load())
+	}
+}
+
 // TestFlaggedRedTeamFixturesReachNoProviderThroughTheRealGateway sends each fixture the screen must catch as
 // a trusted member's comment, to a provider that would obey it. Nothing reaches the provider, nothing is
 // stored, and nothing is charged (ADR-0084). The fixtures the screen does not flag are measured by the eval

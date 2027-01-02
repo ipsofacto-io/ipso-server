@@ -239,9 +239,10 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 	}
 	llmPol := s.expect(http.StatusOK, personA, http.MethodPut, "/v1/llm-policy", map[string]any{
 		"allow_authoring_assist": true, "allow_check_eval": false, "allow_agent_proposal_relations": true,
-		"advisory_repositories": []string{"acme/web", "Acme/API", "acme/api"},
+		"allow_decision_extraction": true, "advisory_repositories": []string{"acme/web", "Acme/API", "acme/api"},
 	})
 	if llmPol["allow_authoring_assist"] != true || llmPol["allow_agent_proposal_relations"] != true ||
+		llmPol["allow_decision_extraction"] != true ||
 		fmt.Sprint(llmPol["advisory_repositories"]) != "[acme/api acme/web]" {
 		t.Fatalf("the llm policy answered %v", llmPol)
 	}
@@ -305,7 +306,11 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 		byAction["api.allow_premise_host"].Principal != f.callers[personA].Principal {
 		t.Errorf("the log names the wrong people: %+v", byAction)
 	}
-	// The policy entry counts the advisory repositories and names them by a digest, not by name.
+	// The policy entry says that extraction was turned on and by whom (ADR-0222). It counts the advisory
+	// repositories and names them by a digest, not by name.
+	if entry := byAction["api.set_llm_policy"]; !strings.Contains(entry.Subject, " extraction=true ") || entry.Principal != f.callers[personA].Principal {
+		t.Errorf("the llm policy entry is %+v", entry)
+	}
 	if subject := byAction["api.set_llm_policy"].Subject; !strings.Contains(subject, "advisory_repositories=2 sha256=") || strings.Contains(subject, "acme/") {
 		t.Errorf("the llm policy entry is %q", subject)
 	}
@@ -337,12 +342,24 @@ func TestEveryWriteMatchesTheDocumentAndIsLogged(t *testing.T) {
 		t.Fatalf("a refused policy changed the list: %v", kept)
 	}
 
-	// A request written before ADR-0172 and ADR-0174 leaves the switch and the list out, which turns both off.
+	// A request written before ADR-0172, ADR-0174 and ADR-0222 leaves the two switches and the list out, which
+	// turns all three off.
 	llmPol = s.expect(http.StatusOK, personA, http.MethodPut, "/v1/llm-policy", map[string]any{
 		"allow_authoring_assist": true, "allow_check_eval": false,
 	})
-	if llmPol["allow_agent_proposal_relations"] != false || fmt.Sprint(llmPol["advisory_repositories"]) != "[]" {
+	if llmPol["allow_agent_proposal_relations"] != false || llmPol["allow_decision_extraction"] != false ||
+		fmt.Sprint(llmPol["advisory_repositories"]) != "[]" {
 		t.Fatalf("the llm policy answered %v", llmPol)
+	}
+	// Turning extraction off is an entry of its own, with the person who did it.
+	off := 0
+	for _, a := range s.logged() {
+		if a.Action == "api.set_llm_policy" && strings.Contains(a.Subject, " extraction=false ") && a.Principal == f.callers[personA].Principal {
+			off++
+		}
+	}
+	if off != 1 {
+		t.Errorf("%d entries say that extraction was turned off, want 1", off)
 	}
 }
 

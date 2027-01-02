@@ -67,7 +67,7 @@ The API serves the web app and reads and writes decisions and audit data in Post
 
 ## Webhooks and Terraform run tasks
 
-- **GitHub App (`ipso-server webhooks`):** Validates decision files on `pull_request` and `push` events (`ipso / decisions` check run), requires tenant installation bindings, unbinds on verified uninstall, and verifies exact App permissions (`checks:write`, `contents:read`, `metadata:read`, `pull_requests:write`) at startup. When `IPSO_GATEWAY_CONFIG` is set, extracts pending decision proposals from merged PR discussions. See [github-app.md](github-app.md).
+- **GitHub App (`ipso-server webhooks`):** Validates decision files on `pull_request` and `push` events (`ipso / decisions` check run), requires tenant installation bindings, unbinds on verified uninstall, and verifies exact App permissions (`checks:write`, `contents:read`, `metadata:read`, `pull_requests:write`) at startup. When `IPSO_GATEWAY_CONFIG` is set and the tenant turned `allow_decision_extraction` on in `llm.tenant_policy`, extracts pending decision proposals from merged PR discussions. See [github-app.md](github-app.md).
 - **HCP Terraform run tasks (`ipso-server runtasks`):** Verifies HMAC signatures and evaluates plans in memory against a signed policy bundle ([hcp-terraform-run-task.md](hcp-terraform-run-task.md)). Logs hold only plan hashes and verdict counts.
 
 ## LLM gateway, proposals, and evals (`internal/llmgw`, `internal/proposals`, `internal/evals`)

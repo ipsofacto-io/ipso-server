@@ -51,6 +51,7 @@ export const SITEMAP_GROUPS: readonly SitemapGroup[] = [
       { to: '/audit/merges', label: 'Q3: At a merge' },
       { to: '/audit/supersessions', label: 'Q4: Supersessions' },
       { to: '/audit/waivers', label: 'Q5: Waivers ending soon' },
+      { to: '/extraction', label: 'Decision extraction' },
     ],
   },
   {

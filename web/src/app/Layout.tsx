@@ -5,6 +5,7 @@ import {
   Cpu,
   Desktop,
   DownloadSimple,
+  Funnel,
   List,
   ListChecks,
   MagnifyingGlass,
@@ -55,7 +56,10 @@ const REVIEW_NAV: NavEntry[] = [
   { to: '/premises', label: 'Premises', icon: ListChecks },
 ];
 
-const COMPLIANCE_NAV: NavEntry[] = [{ to: '/audit', label: 'Audit', icon: ClipboardText }];
+const COMPLIANCE_NAV: NavEntry[] = [
+  { to: '/audit', label: 'Audit', icon: ClipboardText },
+  { to: '/extraction', label: 'Decision extraction', icon: Funnel },
+];
 
 const AUTH_PATHS = new Set(['/signin', '/signin/tenant', '/invitation']);
 
@@ -112,6 +116,7 @@ function breadcrumbsFor(pathname: string): Crumb[] {
   if (pathname === '/audit/merges') return [{ label: 'Audit', to: '/audit' }, { label: 'Q3 Merge verdicts' }];
   if (pathname === '/audit/supersessions') return [{ label: 'Audit', to: '/audit' }, { label: 'Q4 Supersession chain' }];
   if (pathname === '/audit/waivers') return [{ label: 'Audit', to: '/audit' }, { label: 'Q5 Expiring waivers' }];
+  if (pathname === '/extraction') return [{ label: 'Compliance' }, { label: 'Decision extraction' }];
   if (pathname === '/invitations') return [{ label: 'Admin' }, { label: 'Invitations' }];
   if (pathname === '/export') return [{ label: 'Admin' }, { label: 'Export' }];
   if (pathname === '/supersessions/new') return [{ label: 'Decisions', to: '/decisions' }, { label: 'Record supersession' }];

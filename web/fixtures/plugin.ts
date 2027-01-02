@@ -32,7 +32,7 @@ export function fixturesPlugin(): Plugin {
     const method = request.method ?? 'GET';
     void (async () => {
       try {
-        const body = method === 'POST' ? await bodyOf(request) : undefined;
+        const body = method === 'POST' || method === 'PUT' ? await bodyOf(request) : undefined;
         const reply = respond({ method, url, cookie: request.headers.cookie ?? '', contentType: request.headers['content-type'], body }, new Date(), state);
         response.statusCode = reply.status;
         for (const [name, value] of Object.entries(reply.headers)) response.setHeader(name, value);

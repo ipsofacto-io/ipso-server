@@ -26,7 +26,7 @@ docker compose up --build
 | `ipso-server --role=api` | Serves the control-plane HTTP API ([OpenAPI 3.1](api/openapi.yaml)), embedded web app, browser OIDC login, and optional remote MCP server |
 | `ipso-server --role=worker` | Runs background jobs on PostgreSQL via River: hourly waiver expiry notices, premise probes (and prompt probes of prose pages when a gateway is configured), tenant export sweeps/exports, and Slack/Teams digests |
 | `ipso-server migrate` | Applies embedded goose PostgreSQL 18 migrations using `IPSO_MIGRATE_DATABASE_URL` |
-| `ipso-server webhooks` | Handles GitHub App `pull_request` and `push` checks (`ipso / decisions`) and optional LLM decision extraction on merged PRs |
+| `ipso-server webhooks` | Handles GitHub App `pull_request` and `push` checks (`ipso / decisions`) and LLM decision extraction on merged PRs, off until a tenant admin turns it on |
 | `ipso-server runtasks` | Evaluates HCP Terraform / Terraform Enterprise run tasks against a signed policy bundle |
 | `ipso-server probe` | Health probe for the worker heartbeat file (used by the Helm chart) |
 | `ipso-server tenant ...` | Tenant administration (`create`, `export`, `restore`, `offboard`, `bind-installation`; see [docs/tenants.md](docs/tenants.md)) |
@@ -40,7 +40,7 @@ docker compose up --build
 - **Agent identities and hash-chained audit log:** AI coding agents require a human sponsor in the same tenant, cannot approve waivers or proposals, and every agent call or write is recorded transactionally in a tamper-evident hash chain ([docs/audit-log.md](docs/audit-log.md)).
 - **Remote MCP server:** Stateless Streamable HTTP OAuth 2.1 resource server sharing the `pkg/mcptools` contract from `ipso` (mounted when `IPSO_MCP_ISSUER` and `IPSO_MCP_RESOURCE_URL` are set).
 - **Automated PR and Terraform checks:** GitHub App check runs ([docs/github-app.md](docs/github-app.md)) and HCP Terraform run tasks ([docs/hcp-terraform-run-task.md](docs/hcp-terraform-run-task.md)).
-- **EU-first LLM gateway and evals:** Optional proposal extraction from merged PR discussions and agent-edit check drafting behind an EU-resident default LLM gateway with secret redaction, monthly token budgets, prompt-injection screening, and golden/red-team eval suites ([docs/evals.md](docs/evals.md)).
+- **EU-first LLM gateway and evals:** Proposal extraction from merged PR discussions, which each tenant turns on for itself, and agent-edit check drafting behind an EU-resident default LLM gateway with secret redaction, monthly token budgets, prompt-injection screening, and golden/red-team eval suites ([docs/evals.md](docs/evals.md)).
 - **OpenTelemetry:** Optional OTLP/HTTP traces and metrics (enabled only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set) with strict attribute allowlists and Grafana dashboards in `deploy/telemetry` ([docs/telemetry.md](docs/telemetry.md)).
 
 See [docs/architecture.md](docs/architecture.md) for the component architecture, security invariants, and ADR map.

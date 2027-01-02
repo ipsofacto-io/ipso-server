@@ -34,6 +34,8 @@ export interface Api {
    * wrote: the tenant and the principal come from the session cookie, never from the request (ADR-0099).
    */
   postJSON<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T>;
+  /** postJSON for a setting that the body replaces as a whole, such as PUT /v1/llm-policy. */
+  putJSON<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T>;
 }
 
 export interface ApiOptions {
@@ -44,7 +46,7 @@ export interface ApiOptions {
 }
 
 export function createApi({ base = '', headers = {} }: ApiOptions = {}): Api {
-  async function send(method: 'GET' | 'POST' | 'DELETE', path: string, query: Query, signal?: AbortSignal, body?: unknown): Promise<Response> {
+  async function send(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: Query, signal?: AbortSignal, body?: unknown): Promise<Response> {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== '') params.set(key, String(value));
@@ -69,6 +71,15 @@ export function createApi({ base = '', headers = {} }: ApiOptions = {}): Api {
     return response;
   }
 
+  async function sendJSON<T>(method: 'POST' | 'PUT', path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+    const response = await send(method, path, {}, signal, body);
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new ApiError({ status: response.status, code: 'internal' });
+    }
+  }
+
   return {
     async getJSON<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
       const response = await send('GET', path, query, signal);
@@ -84,14 +95,8 @@ export function createApi({ base = '', headers = {} }: ApiOptions = {}): Api {
     async delete(path: string, signal?: AbortSignal): Promise<void> {
       await send('DELETE', path, {}, signal);
     },
-    async postJSON<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-      const response = await send('POST', path, {}, signal, body);
-      try {
-        return (await response.json()) as T;
-      } catch {
-        throw new ApiError({ status: response.status, code: 'internal' });
-      }
-    },
+    postJSON: <T>(path: string, body: unknown, signal?: AbortSignal) => sendJSON<T>('POST', path, body, signal),
+    putJSON: <T>(path: string, body: unknown, signal?: AbortSignal) => sendJSON<T>('PUT', path, body, signal),
   };
 }
 
