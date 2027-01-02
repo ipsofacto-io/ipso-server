@@ -88,7 +88,7 @@ A dot on a latency panel is an exemplar. To follow it to the trace, set `exempla
 | --- | --- | --- |
 | `api-availability` | 99.5% | An answer of the api with a 5xx status. `/healthz` is not counted |
 | `check-completion` | 99% | A check with no successful result within 60 seconds of its delivery, or a delivery that the webhooks service refuses with a 5xx |
-| `mcp-latency` | 95% | A successful call of `decisions.applicable` that takes more than 400 ms, so the objective is a p95 under 400 ms |
+| `mcp-latency` | 95% | A call of `decisions.applicable` answered in more than 400 ms, so the objective is a p95 under 400 ms. A call that ends in a JSON-RPC error is not counted |
 | `notification-delivery` | 99% | An attempt to send the hourly chat digest that fails, or ends more than 5 minutes after the digest was due |
 
 These are the targets of ipso for its own service. To use another one on your install, change its `ipso_slo:budget:ratio` in the file: the alerts and the dashboard read it from there.
@@ -126,7 +126,8 @@ For `IpsoTelemetryMissing`, check that the process runs and that it reaches the 
 
 - A process that is down sends no bad event, so an outage of the whole api spends no budget. Watch `/healthz` from outside as well.
 - The objectives add up all tenants. To look at one tenant, use the dashboard of the role.
-- A notice waits for the next hourly digest, and that wait is not counted. An attempt counts as bad even if a later attempt sends the digest. An install that sends no chat digests runs the job with nothing to do, and it counts as good.
+- A notice waits for the next hourly digest, and that wait is not counted. A failed attempt counts as bad even if a later one sends the digest, and the later one is timed from the moment it was scheduled for. An install that sends no chat digests runs the job with nothing to do, and it counts as good.
+- A tool that fails over MCP answers with HTTP 200 and `isError`. Its time counts for `mcp-latency`, and no objective counts it as a failure.
 - The first failure after a restart can be missed, because Prometheus needs an earlier value to see an increase.
 
 ## Try it on a laptop

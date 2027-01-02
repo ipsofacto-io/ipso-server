@@ -83,7 +83,7 @@ tests:
               description: 9.699% of the events of the last hour were bad. At this rate the budget of 30 days is gone in about two days.
               runbook_url: https://docs.ipsoplatform.io/reference/server/telemetry#when-an-alert-fires
 
-  # 4% for 6 hours after a good day and a half: 8 times the budget over 6 hours, and 1.3 over a day.
+  # 4% for 6 hours after a good day and a half: 8 times the budget over 6 hours, and 2 times over a day.
   - name: the api fails steadily for hours
     interval: 1m
     input_series:

@@ -210,6 +210,11 @@ func TestTheObjectivesDashboardReadsTheRules(t *testing.T) {
 					t.Errorf("panel %q reads %s, which no rule records", p.Title, name)
 				}
 			}
+			for _, label := range labelsOf(target.Expr, target.LegendFormat) {
+				if label != "slo" {
+					t.Errorf("panel %q uses the label %s, and a recorded series has only slo", p.Title, label)
+				}
+			}
 			if target.LegendFormat != "{{slo}}" {
 				t.Errorf("panel %q has the legend %q, want the objective", p.Title, target.LegendFormat)
 			}

@@ -62,8 +62,8 @@ groups:
             0
           )
 
-      # 95% of the successful calls of decisions.applicable take less than 400 ms, which is a p95 under 400 ms. A call
-      # that ended in an error is left out, because the arguments of the caller can cause it.
+      # 95% of the answered calls of decisions.applicable take less than 400 ms, which is a p95 under 400 ms. A call
+      # that ended in a JSON-RPC error is left out, because the arguments of the caller can cause it.
       - record: ipso_slo:total:rate5m
         labels: {slo: mcp-latency}
         expr: sum(rate(mcp_server_operation_duration_seconds_count{job="ipso/ipso-api",gen_ai_tool_name="decisions.applicable",error_type=""}[5m]))
@@ -81,7 +81,8 @@ groups:
             0
           )
 
-      # 99% of the digest runs end well within 5 minutes of the moment they were due. Each attempt is one event.
+      # 99% of the digest runs end well within 5 minutes of the moment they were due. Each attempt is one event, and a
+      # retry is due at the time of the retry.
       - record: ipso_slo:total:rate5m
         labels: {slo: notification-delivery}
         expr: sum(rate(ipso_job_duration_seconds_count{job="ipso/ipso-worker",ipso_job_kind="chat_digests"}[5m]))
